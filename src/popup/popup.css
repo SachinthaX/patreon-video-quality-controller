@@ -179,21 +179,10 @@ body {
   gap: 6px;
 }
 
-.group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .group-label {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-muted);
-}
-
-.group-meta {
-  font-size: 11px;
-  color: var(--text-dim);
 }
 
 /* Quality Grid */

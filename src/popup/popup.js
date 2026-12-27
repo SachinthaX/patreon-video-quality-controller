@@ -26,7 +26,6 @@
     liveRes: document.getElementById('live-res'),
     liveState: document.getElementById('live-state'),
     liveMeta: document.getElementById('live-meta'),
-    tiersHint: document.getElementById('tiers-hint'),
     qualityGrid: document.getElementById('quality-grid'),
   };
 
@@ -84,14 +83,7 @@
     const active = tabState && tabState.activePlayer;
     const detectedTiers = active && Array.isArray(active.tiers) ? active.tiers : [];
 
-    let heights;
-    if (detectedTiers.length > 0) {
-      heights = detectedTiers.map((t) => t.height);
-      dom.tiersHint.textContent = detectedTiers.length + ' available';
-    } else {
-      heights = DEFAULT_GRID_HEIGHTS.slice();
-      dom.tiersHint.textContent = 'Default presets';
-    }
+    const heights = detectedTiers.length > 0 ? detectedTiers.map((t) => t.height) : DEFAULT_GRID_HEIGHTS.slice();
 
     const visibleHeights = heights.slice(0, 8);
     const cols =
