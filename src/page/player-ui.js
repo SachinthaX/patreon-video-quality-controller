@@ -1,7 +1,6 @@
 /**
- * YouTube-style In-Player Quality Selector Overlay (Shadow DOM isolated).
- * Mounts on every detected Patreon native video player, supports Fullscreen re-parenting,
- * smooth mid-playback switching feedback, hard-lock / cap toggle, and live data-saver stats.
+ * Minimal YouTube-style In-Player Quality Selector Overlay (Shadow DOM isolated).
+ * Built strictly with DOM APIs (zero innerHTML) for XSS safety and clean neutral styling.
  */
 (function (root) {
   'use strict';
@@ -11,13 +10,8 @@
   if (!shared || !engine || root.__PQC_UI_LOADED__) return;
   root.__PQC_UI_LOADED__ = true;
 
-  const {
-    MODES,
-    QUALITY_PRESETS,
-    formatBitrate,
-    formatBytes,
-    getResolutionTag,
-  } = shared;
+  const { MODES, QUALITY_PRESETS, formatBitrate } = shared;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const OVERLAY_CSS = `
     :host {
@@ -25,7 +19,7 @@
       inset: 0 !important;
       pointer-events: none !important;
       z-index: 2147483640 !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
       color: #f4f4f5;
       user-select: none;
       -webkit-user-select: none;
@@ -43,12 +37,11 @@
       flex-direction: column;
       align-items: flex-end;
       pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.2s ease;
+      transition: opacity 0.18s ease;
     }
 
     .pqc-anchor.is-hidden {
       opacity: 0;
-      transform: translateY(4px);
     }
 
     .pqc-anchor.is-hidden .pqc-trigger {
@@ -57,7 +50,6 @@
 
     .pqc-anchor.is-visible {
       opacity: 1;
-      transform: translateY(0);
     }
 
     .pqc-trigger {
@@ -65,43 +57,33 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      height: 32px;
-      padding: 0 11px 0 9px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 999px;
-      background: rgba(15, 15, 18, 0.82);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      color: #ffffff;
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      background: rgba(18, 18, 20, 0.86);
+      color: #f4f4f5;
       font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.01em;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
       cursor: pointer;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
-      transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      transition: background 0.14s ease, border-color 0.14s ease;
       outline: none;
     }
 
     .pqc-trigger:hover,
     .pqc-trigger:focus-visible {
-      background: rgba(24, 24, 30, 0.96);
-      border-color: rgba(255, 255, 255, 0.34);
-      transform: translateY(-1px);
+      background: rgba(28, 28, 32, 0.96);
+      border-color: rgba(255, 255, 255, 0.3);
     }
 
-    .pqc-trigger.mode-lock {
-      border-color: rgba(255, 66, 77, 0.55);
-    }
-
-    .pqc-trigger.mode-cap {
-      border-color: rgba(16, 185, 129, 0.55);
-    }
-
-    .pqc-gear {
-      width: 15px;
-      height: 15px;
+    .pqc-icon {
+      width: 14px;
+      height: 14px;
       flex-shrink: 0;
-      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity: 0.9;
+      transition: transform 0.2s ease;
     }
 
     .pqc-anchor.is-open .pqc-gear {
@@ -112,8 +94,8 @@
       width: 12px;
       height: 12px;
       border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.24);
-      border-top-color: #ff424d;
+      border: 1.8px solid rgba(255, 255, 255, 0.25);
+      border-top-color: #ffffff;
       animation: pqc-spin 0.7s linear infinite;
       flex-shrink: 0;
     }
@@ -122,137 +104,55 @@
       to { transform: rotate(360deg); }
     }
 
-    .pqc-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-size: 9px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      line-height: 1.4;
-    }
-
-    .pqc-badge.lock {
-      background: rgba(255, 66, 77, 0.24);
-      color: #ff7a82;
-    }
-
-    .pqc-badge.cap {
-      background: rgba(16, 185, 129, 0.22);
-      color: #34d399;
-    }
-
-    .pqc-badge.auto {
-      background: rgba(59, 130, 246, 0.22);
-      color: #60a5fa;
-    }
-
     .pqc-menu {
       pointer-events: auto;
       position: absolute;
       right: 0;
-      bottom: 40px;
-      width: 264px;
-      max-height: min(370px, calc(100vh - 120px));
+      bottom: 38px;
+      width: 214px;
+      max-height: min(320px, calc(100vh - 130px));
       display: flex;
       flex-direction: column;
-      border-radius: 12px;
-      background: rgba(18, 18, 22, 0.95);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      border-radius: 8px;
+      background: rgba(20, 20, 22, 0.96);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
       overflow: hidden;
       opacity: 0;
-      transform: translateY(8px) scale(0.97);
-      transform-origin: bottom right;
-      transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+      transform: translateY(4px);
+      transition: opacity 0.14s ease, transform 0.14s ease;
       visibility: hidden;
     }
 
     .pqc-anchor.is-open .pqc-menu {
       opacity: 1;
-      transform: translateY(0) scale(1);
+      transform: translateY(0);
       visibility: visible;
     }
 
-    .pqc-menu-header {
+    .pqc-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 13px 9px;
+      padding: 9px 12px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
     }
 
-    .pqc-menu-title {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 13px;
+    .pqc-header-title {
       font-weight: 600;
-      color: #ffffff;
+      color: #f4f4f5;
     }
 
-    .pqc-live-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #10b981;
-      box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
-    }
-
-    .pqc-live-dot.switching {
-      background: #f59e0b;
-      box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
-    }
-
-    .pqc-stats-btn {
-      background: transparent;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 6px;
-      color: #a1a1aa;
-      font-size: 10px;
-      font-weight: 600;
-      padding: 2px 7px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .pqc-stats-btn:hover,
-    .pqc-stats-btn.active {
-      color: #ffffff;
-      border-color: rgba(255, 255, 255, 0.32);
-      background: rgba(255, 255, 255, 0.08);
-    }
-
-    .pqc-substatus {
-      padding: 6px 13px;
+    .pqc-header-state {
       font-size: 11px;
       color: #a1a1aa;
-      background: rgba(255, 255, 255, 0.03);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .pqc-substatus strong {
-      color: #e4e4e7;
-      font-weight: 600;
-    }
-
-    .pqc-saving-pill {
-      color: #34d399;
-      font-weight: 600;
-      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
 
     .pqc-list {
       overflow-y: auto;
-      padding: 5px 0;
+      padding: 4px 0;
       scrollbar-width: thin;
       scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
     }
@@ -263,32 +163,33 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 13px;
+      padding: 7px 12px;
       border: 0;
       background: transparent;
-      color: #e4e4e7;
-      font-size: 13px;
-      font-weight: 500;
+      color: #d4d4d8;
+      font-size: 12.5px;
+      font-weight: 400;
       cursor: pointer;
       text-align: left;
-      transition: background 0.12s ease;
+      transition: background 0.1s ease;
     }
 
-    .pqc-item:hover {
-      background: rgba(255, 255, 255, 0.1);
+    .pqc-item:hover,
+    .pqc-item:focus-visible {
+      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+      outline: none;
     }
 
     .pqc-item.selected {
       color: #ffffff;
       font-weight: 600;
-      background: rgba(255, 255, 255, 0.07);
     }
 
     .pqc-item-left {
       display: flex;
       align-items: center;
-      gap: 9px;
-      min-width: 0;
+      gap: 8px;
     }
 
     .pqc-check {
@@ -297,41 +198,13 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: #ff424d;
+      color: #ffffff;
       flex-shrink: 0;
-    }
-
-    .pqc-item.mode-cap-selected .pqc-check {
-      color: #34d399;
-    }
-
-    .pqc-item.mode-auto-selected .pqc-check {
-      color: #60a5fa;
-    }
-
-    .pqc-res-tag {
-      font-size: 9px;
-      font-weight: 700;
-      padding: 1px 4px;
-      border-radius: 3px;
-      background: rgba(255, 255, 255, 0.11);
-      color: #d4d4d8;
-      letter-spacing: 0.03em;
-    }
-
-    .pqc-res-tag.hd {
-      background: rgba(255, 66, 77, 0.2);
-      color: #ff8088;
-    }
-
-    .pqc-res-tag.saver {
-      background: rgba(16, 185, 129, 0.2);
-      color: #34d399;
     }
 
     .pqc-bitrate {
       font-size: 11px;
-      color: #9ca3af;
+      color: #71717a;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -339,118 +212,82 @@
     .pqc-mode-bar {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 4px;
-      padding: 8px 10px;
+      gap: 3px;
+      padding: 6px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(0, 0, 0, 0.25);
+      background: rgba(0, 0, 0, 0.2);
     }
 
     .pqc-mode-btn {
       padding: 5px 4px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 7px;
-      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid transparent;
+      border-radius: 5px;
+      background: transparent;
       color: #a1a1aa;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 500;
       cursor: pointer;
-      transition: all 0.15s ease;
-      text-align: center;
+      transition: background 0.12s ease, color 0.12s ease;
     }
 
-    .pqc-mode-btn:hover {
-      background: rgba(255, 255, 255, 0.1);
+    .pqc-mode-btn:hover,
+    .pqc-mode-btn:focus-visible {
+      background: rgba(255, 255, 255, 0.08);
       color: #ffffff;
+      outline: none;
     }
 
-    .pqc-mode-btn.active-auto {
-      background: rgba(59, 130, 246, 0.22);
-      border-color: rgba(59, 130, 246, 0.55);
-      color: #93c5fd;
-    }
-
-    .pqc-mode-btn.active-cap {
-      background: rgba(16, 185, 129, 0.22);
-      border-color: rgba(16, 185, 129, 0.55);
-      color: #6ee7b7;
-    }
-
-    .pqc-mode-btn.active-lock {
-      background: rgba(255, 66, 77, 0.24);
-      border-color: rgba(255, 66, 77, 0.6);
-      color: #fca5a5;
-    }
-
-    .pqc-stats-drawer {
-      padding: 8px 12px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(10, 10, 14, 0.72);
-      font-size: 11px;
-      color: #a1a1aa;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 5px 10px;
-    }
-
-    .pqc-stat-row {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-    }
-
-    .pqc-stat-label {
-      font-size: 9.5px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: #71717a;
-    }
-
-    .pqc-stat-val {
-      color: #f4f4f5;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .pqc-stat-val.green {
-      color: #34d399;
-    }
-
-    .pqc-toast {
-      position: absolute;
-      top: 14px;
-      right: 14px;
-      padding: 6px 11px;
-      border-radius: 8px;
-      background: rgba(15, 15, 18, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+    .pqc-mode-btn.active {
+      background: rgba(255, 255, 255, 0.15);
       color: #ffffff;
-      font-size: 12px;
       font-weight: 600;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-      opacity: 0;
-      transform: translateY(-6px);
-      transition: opacity 0.2s ease, transform 0.2s ease;
-      pointer-events: none;
-    }
-
-    .pqc-toast.show {
-      opacity: 1;
-      transform: translateY(0);
     }
   `;
 
-  const GEAR_SVG = `
-    <svg class="pqc-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="3"></circle>
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-    </svg>
-  `;
+  function createSvg(className, viewBox, children) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    if (className) svg.setAttribute('class', className);
+    svg.setAttribute('viewBox', viewBox);
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const child of children) {
+      const node = document.createElementNS(SVG_NS, child.tag);
+      for (const [k, v] of Object.entries(child.attrs)) {
+        node.setAttribute(k, v);
+      }
+      svg.appendChild(node);
+    }
+    return svg;
+  }
 
-  const CHECK_SVG = `
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <polyline points="20 6 9 17 4 12"></polyline>
-    </svg>
-  `;
+  function createGearIcon() {
+    return createSvg('pqc-icon pqc-gear', '0 0 24 24', [
+      { tag: 'circle', attrs: { cx: '12', cy: '12', r: '3' } },
+      {
+        tag: 'path',
+        attrs: {
+          d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+        },
+      },
+    ]);
+  }
+
+  function createLockIcon() {
+    return createSvg('pqc-icon', '0 0 24 24', [
+      { tag: 'rect', attrs: { x: '4', y: '11', width: '16', height: '10', rx: '2' } },
+      { tag: 'path', attrs: { d: 'M8 11V7a4 4 0 0 1 8 0v4' } },
+    ]);
+  }
+
+  function createCheckIcon() {
+    return createSvg('pqc-icon', '0 0 24 24', [
+      { tag: 'polyline', attrs: { points: '20 6 9 17 4 12' } },
+    ]);
+  }
 
   let sharedStyleSheet = null;
   function attachStyles(shadowRoot) {
@@ -473,10 +310,6 @@
     const host = session.host || session.video;
     if (!host) return null;
 
-    // If host is a Shadow DOM custom element (like <mux-player> / <media-controller>),
-    // check whether its light-DOM parent tightly wraps the player; if parent is taller
-    // (e.g. contains post captions), mount directly inside host.shadowRoot so the overlay
-    // aligns strictly to the video rectangle and stays visible in fullscreen.
     if (host.shadowRoot) {
       const parent = host.parentElement;
       if (parent) {
@@ -496,26 +329,17 @@
     return host;
   }
 
-  function formatEngineLabel(type) {
-    if (type === 'hls.js') return 'HLS.js Smooth';
-    if (type === 'videoRenditions') return 'Mux Renditions';
-    if (type === 'videojs') return 'Video.js VHS';
-    if (type === 'manifest') return 'Manifest Guard';
-    return 'Detecting…';
-  }
-
-  const overlays = new Map(); // session.id -> PlayerOverlay
+  const overlays = new Map();
 
   class PlayerOverlay {
     constructor(session) {
       this.session = session;
       this.isOpen = false;
-      this.showStats = engine.getSettings().showStatsBar;
       this.isHovering = false;
       this.hideTimer = null;
-      this.toastTimer = null;
       this.normalContainer = null;
       this.currentContainer = null;
+      this.hoverTarget = null;
       this.destroyed = false;
 
       this.hostEl = document.createElement('div');
@@ -532,9 +356,6 @@
     }
 
     buildDom() {
-      this.toastEl = document.createElement('div');
-      this.toastEl.className = 'pqc-toast';
-
       this.anchorEl = document.createElement('div');
       this.anchorEl.className = 'pqc-anchor is-visible';
 
@@ -545,14 +366,12 @@
       this.triggerBtn = document.createElement('button');
       this.triggerBtn.type = 'button';
       this.triggerBtn.className = 'pqc-trigger';
-      this.triggerBtn.title = 'Patreon Video Quality (Shift+Q)';
+      this.triggerBtn.title = 'Video Quality (Shift+Q)';
       this.triggerBtn.setAttribute('aria-haspopup', 'menu');
       this.triggerBtn.setAttribute('aria-expanded', 'false');
 
       this.anchorEl.appendChild(this.menuEl);
       this.anchorEl.appendChild(this.triggerBtn);
-
-      this.shadow.appendChild(this.toastEl);
       this.shadow.appendChild(this.anchorEl);
     }
 
@@ -605,7 +424,6 @@
     }
 
     bindInteraction() {
-      // Prevent click propagation to Patreon's video click-to-pause handler
       const stopProp = (e) => e.stopPropagation();
       this.triggerBtn.addEventListener('pointerdown', stopProp);
       this.menuEl.addEventListener('pointerdown', stopProp);
@@ -634,15 +452,16 @@
         this.scheduleAutoHide();
       };
 
-      const hoverTarget =
+      this.hoverTarget =
         this.normalContainer instanceof ShadowRoot
           ? this.normalContainer.host
           : this.normalContainer || this.session.host || this.session.video;
-      if (hoverTarget) {
-        hoverTarget.addEventListener('mousemove', this.onHoverShow, { passive: true });
-        hoverTarget.addEventListener('mouseenter', this.onHoverShow, { passive: true });
-        hoverTarget.addEventListener('mouseleave', this.onHoverLeave, { passive: true });
+      if (this.hoverTarget) {
+        this.hoverTarget.addEventListener('mousemove', this.onHoverShow, { passive: true });
+        this.hoverTarget.addEventListener('mouseenter', this.onHoverShow, { passive: true });
+        this.hoverTarget.addEventListener('mouseleave', this.onHoverLeave, { passive: true });
       }
+
       this.anchorEl.addEventListener('mouseenter', () => {
         this.isHovering = true;
         clearTimeout(this.hideTimer);
@@ -679,7 +498,7 @@
           this.anchorEl.classList.remove('is-visible');
           this.anchorEl.classList.add('is-hidden');
         }
-      }, 2600);
+      }, 2400);
     }
 
     updateVisibility() {
@@ -715,48 +534,159 @@
       this.setOpen(!this.isOpen);
     }
 
-    showToast(text) {
-      this.toastEl.textContent = text;
-      this.toastEl.classList.add('show');
-      clearTimeout(this.toastTimer);
-      this.toastTimer = setTimeout(() => {
-        this.toastEl.classList.remove('show');
-      }, 2100);
-    }
-
     handleSelectHeight(height) {
       const snap = this.session.getSnapshot();
       if (height === 0) {
         engine.setPlayerQuality(this.session, MODES.AUTO, 0, false);
-        this.showToast('Quality: Auto');
       } else {
-        // Keep CAP if user is in Cap mode; otherwise Hard-Lock the chosen resolution
         const nextMode = snap.policyMode === MODES.CAP ? MODES.CAP : MODES.LOCK;
         engine.setPlayerQuality(this.session, nextMode, height, false);
-        this.showToast(
-          nextMode === MODES.CAP
-            ? `Data Saver Cap: Max ${height}p`
-            : `Hard-Locked: ${height}p`
-        );
       }
       this.setOpen(false);
     }
 
     handleSelectMode(mode) {
       const snap = this.session.getSnapshot();
-      let height = snap.preferredHeight || snap.playingHeight || 480;
-      if (mode === MODES.AUTO) {
-        height = 0;
-      }
+      const height = mode === MODES.AUTO ? 0 : snap.preferredHeight || snap.playingHeight || 480;
       engine.setPlayerQuality(this.session, mode, height, false);
-      const label =
-        mode === MODES.LOCK
-          ? `Hard-Lock ${height}p`
-          : mode === MODES.CAP
-            ? `Max Cap ${height}p`
-            : 'Auto (Adaptive)';
-      this.showToast(`Mode: ${label}`);
       this.render();
+    }
+
+    renderTrigger(snap) {
+      this.triggerBtn.textContent = '';
+
+      if (snap.isSwitching) {
+        const spin = document.createElement('span');
+        spin.className = 'pqc-spinner';
+        this.triggerBtn.appendChild(spin);
+      } else if (snap.policyMode === MODES.LOCK) {
+        this.triggerBtn.appendChild(createLockIcon());
+      } else {
+        this.triggerBtn.appendChild(createGearIcon());
+      }
+
+      const labelSpan = document.createElement('span');
+      if (snap.isSwitching && snap.pendingTargetHeight) {
+        labelSpan.textContent = snap.pendingTargetHeight + 'p...';
+      } else if (snap.playingHeight > 0) {
+        labelSpan.textContent = snap.playingHeight + 'p';
+      } else if (snap.preferredHeight > 0 && snap.policyMode !== MODES.AUTO) {
+        labelSpan.textContent = snap.preferredHeight + 'p';
+      } else {
+        labelSpan.textContent = 'Auto';
+      }
+      this.triggerBtn.appendChild(labelSpan);
+    }
+
+    buildMenuItem(labelText, rightText, isSelected, onClick) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = isSelected ? 'pqc-item selected' : 'pqc-item';
+      btn.setAttribute('role', 'menuitemradio');
+      btn.setAttribute('aria-checked', String(isSelected));
+
+      const left = document.createElement('span');
+      left.className = 'pqc-item-left';
+
+      const check = document.createElement('span');
+      check.className = 'pqc-check';
+      if (isSelected) {
+        check.appendChild(createCheckIcon());
+      }
+      left.appendChild(check);
+
+      const label = document.createElement('span');
+      label.textContent = labelText;
+      left.appendChild(label);
+
+      const right = document.createElement('span');
+      right.className = 'pqc-bitrate';
+      right.textContent = rightText || '';
+
+      btn.appendChild(left);
+      btn.appendChild(right);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onClick();
+      });
+      return btn;
+    }
+
+    renderMenu(snap) {
+      this.menuEl.textContent = '';
+
+      // Header
+      const header = document.createElement('div');
+      header.className = 'pqc-header';
+      const title = document.createElement('span');
+      title.className = 'pqc-header-title';
+      title.textContent = 'Quality';
+      const state = document.createElement('span');
+      state.className = 'pqc-header-state';
+      if (snap.isSwitching && snap.pendingTargetHeight) {
+        state.textContent = 'Switching to ' + snap.pendingTargetHeight + 'p';
+      } else if (snap.playingHeight > 0) {
+        state.textContent = snap.playingHeight + 'p';
+      } else {
+        state.textContent = 'Auto';
+      }
+      header.appendChild(title);
+      header.appendChild(state);
+      this.menuEl.appendChild(header);
+
+      // Quality list
+      const list = document.createElement('div');
+      list.className = 'pqc-list';
+
+      const tiers =
+        snap.tiers && snap.tiers.length > 0
+          ? snap.tiers
+          : QUALITY_PRESETS.filter((h) => h <= 1080).map((h) => ({ height: h, bandwidth: 0 }));
+
+      const selectedHeight = snap.policyMode === MODES.AUTO ? 0 : snap.resolvedTarget || snap.preferredHeight;
+
+      for (const tier of tiers) {
+        const isSelected = snap.policyMode !== MODES.AUTO && tier.height === selectedHeight;
+        const row = this.buildMenuItem(
+          tier.height + 'p',
+          formatBitrate(tier.bandwidth),
+          isSelected,
+          () => this.handleSelectHeight(tier.height)
+        );
+        list.appendChild(row);
+      }
+
+      const autoLabel = snap.playingHeight > 0 ? 'Auto (' + snap.playingHeight + 'p)' : 'Auto';
+      const autoRow = this.buildMenuItem(autoLabel, '', snap.policyMode === MODES.AUTO, () =>
+        this.handleSelectHeight(0)
+      );
+      list.appendChild(autoRow);
+      this.menuEl.appendChild(list);
+
+      // Compact mode selector footer
+      const modeBar = document.createElement('div');
+      modeBar.className = 'pqc-mode-bar';
+      modeBar.setAttribute('role', 'group');
+      modeBar.setAttribute('aria-label', 'Quality mode');
+
+      const modes = [
+        { id: MODES.AUTO, label: 'Auto', title: 'Adaptive quality' },
+        { id: MODES.CAP, label: 'Cap', title: 'Never exceed selected resolution' },
+        { id: MODES.LOCK, label: 'Lock', title: 'Hard-lock selected resolution' },
+      ];
+      for (const m of modes) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = snap.policyMode === m.id ? 'pqc-mode-btn active' : 'pqc-mode-btn';
+        btn.textContent = m.label;
+        btn.title = m.title;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.handleSelectMode(m.id);
+        });
+        modeBar.appendChild(btn);
+      }
+      this.menuEl.appendChild(modeBar);
     }
 
     render() {
@@ -767,168 +697,22 @@
       this.updateVisibility();
 
       const snap = this.session.getSnapshot();
-      const cfg = engine.getSettings();
-      const stats = engine.getTelemetry();
-
-      // ---- 1. Trigger Button ----
-      this.triggerBtn.classList.remove('mode-lock', 'mode-cap', 'mode-auto');
-      this.triggerBtn.classList.add('mode-' + snap.policyMode);
-
-      const mainLabel = snap.isSwitching && snap.pendingTargetHeight
-        ? `${snap.pendingTargetHeight}p…`
-        : snap.playingHeight > 0
-          ? `${snap.playingHeight}p`
-          : snap.preferredHeight > 0 && snap.policyMode !== MODES.AUTO
-            ? `${snap.preferredHeight}p`
-            : 'Auto';
-
-      const badgeText =
-        snap.policyMode === MODES.LOCK
-          ? 'LOCK'
-          : snap.policyMode === MODES.CAP
-            ? 'CAP'
-            : 'AUTO';
-
-      this.triggerBtn.innerHTML = `
-        ${snap.isSwitching ? '<span class="pqc-spinner"></span>' : GEAR_SVG}
-        <span>${mainLabel}</span>
-        <span class="pqc-badge ${snap.policyMode}">${badgeText}</span>
-      `;
-
-      // Only rebuild full menu DOM when menu is open (keeps playback 100% lightweight)
-      if (!this.isOpen) return;
-
-      // ---- 2. Menu Header + Live Status ----
-      const tiers =
-        snap.tiers && snap.tiers.length > 0
-          ? snap.tiers
-          : QUALITY_PRESETS.filter((h) => h <= 1080).map((h) => ({ height: h, bandwidth: 0 }));
-
-      const playingText = snap.isSwitching && snap.pendingTargetHeight
-        ? `Switching smoothly → ${snap.pendingTargetHeight}p…`
-        : snap.playingHeight > 0
-          ? `Playing ${snap.playingHeight}p${snap.activeBitrate ? ' · ' + formatBitrate(snap.activeBitrate) : ''}`
-          : 'Waiting for stream…';
-
-      const savingBadge =
-        snap.savingsPercent > 0
-          ? `<span class="pqc-saving-pill">-${snap.savingsPercent}% data</span>`
-          : '';
-
-      const selectedHeight = snap.policyMode === MODES.AUTO ? 0 : snap.resolvedTarget || snap.preferredHeight;
-
-      const listItemsHtml = tiers
-        .map((tier) => {
-          const isSelected = snap.policyMode !== MODES.AUTO && tier.height === selectedHeight;
-          const tag = getResolutionTag(tier.height);
-          const tagClass = tier.height >= 720 ? 'hd' : tier.height <= 360 ? 'saver' : '';
-          const br = formatBitrate(tier.bandwidth);
-          const modeSelClass = isSelected ? `selected mode-${snap.policyMode}-selected` : '';
-          return `
-            <button type="button" class="pqc-item ${modeSelClass}" data-height="${tier.height}" role="menuitemradio" aria-checked="${isSelected}">
-              <span class="pqc-item-left">
-                <span class="pqc-check">${isSelected ? CHECK_SVG : ''}</span>
-                <span>${tier.height}p</span>
-                ${tag ? `<span class="pqc-res-tag ${tagClass}">${tag}</span>` : ''}
-              </span>
-              <span class="pqc-bitrate">${br}</span>
-            </button>
-          `;
-        })
-        .join('');
-
-      const isAutoSelected = snap.policyMode === MODES.AUTO;
-      const autoSub = snap.playingHeight > 0 ? ` (${snap.playingHeight}p)` : '';
-      const autoRowHtml = `
-        <button type="button" class="pqc-item ${isAutoSelected ? 'selected mode-auto-selected' : ''}" data-height="0" role="menuitemradio" aria-checked="${isAutoSelected}">
-          <span class="pqc-item-left">
-            <span class="pqc-check">${isAutoSelected ? CHECK_SVG : ''}</span>
-            <span>Auto${autoSub}</span>
-          </span>
-          <span class="pqc-bitrate">Adaptive</span>
-        </button>
-      `;
-
-      const statsDrawerHtml = this.showStats
-        ? `
-          <div class="pqc-stats-drawer">
-            <div class="pqc-stat-row">
-              <span class="pqc-stat-label">Frame</span>
-              <span class="pqc-stat-val">${snap.videoWidth && snap.videoHeight ? snap.videoWidth + '×' + snap.videoHeight : '—'}</span>
-            </div>
-            <div class="pqc-stat-row">
-              <span class="pqc-stat-label">Engine</span>
-              <span class="pqc-stat-val">${formatEngineLabel(snap.engineType)}</span>
-            </div>
-            <div class="pqc-stat-row">
-              <span class="pqc-stat-label">Switch Mode</span>
-              <span class="pqc-stat-val">${cfg.switchStyle}</span>
-            </div>
-            <div class="pqc-stat-row">
-              <span class="pqc-stat-label">Est. Saved</span>
-              <span class="pqc-stat-val green">${formatBytes(stats.estimatedSavedBytes)}</span>
-            </div>
-          </div>
-        `
-        : '';
-
-      this.menuEl.innerHTML = `
-        <div class="pqc-menu-header">
-          <span class="pqc-menu-title">
-            <span class="pqc-live-dot ${snap.isSwitching ? 'switching' : ''}"></span>
-            Quality
-          </span>
-          <button type="button" class="pqc-stats-btn ${this.showStats ? 'active' : ''}" data-action="toggle-stats">Stats</button>
-        </div>
-        <div class="pqc-substatus">
-          <strong>${playingText}</strong>
-          ${savingBadge}
-        </div>
-        <div class="pqc-list">
-          ${listItemsHtml}
-          ${autoRowHtml}
-        </div>
-        ${statsDrawerHtml}
-        <div class="pqc-mode-bar" role="group" aria-label="Quality enforcement mode">
-          <button type="button" class="pqc-mode-btn ${snap.policyMode === MODES.AUTO ? 'active-auto' : ''}" data-mode="${MODES.AUTO}" title="Adaptive bitrate">Auto</button>
-          <button type="button" class="pqc-mode-btn ${snap.policyMode === MODES.CAP ? 'active-cap' : ''}" data-mode="${MODES.CAP}" title="Never exceed chosen resolution (Data Saver)">Max Cap</button>
-          <button type="button" class="pqc-mode-btn ${snap.policyMode === MODES.LOCK ? 'active-lock' : ''}" data-mode="${MODES.LOCK}" title="Strictly lock to chosen resolution">Hard Lock</button>
-        </div>
-      `;
-
-      // Bind menu clicks
-      this.menuEl.querySelectorAll('.pqc-item').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const h = parseInt(btn.getAttribute('data-height'), 10);
-          if (Number.isFinite(h)) this.handleSelectHeight(h);
-        });
-      });
-
-      this.menuEl.querySelectorAll('.pqc-mode-btn').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const mode = btn.getAttribute('data-mode');
-          if (mode) this.handleSelectMode(mode);
-        });
-      });
-
-      const statsBtn = this.menuEl.querySelector('[data-action="toggle-stats"]');
-      if (statsBtn) {
-        statsBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.showStats = !this.showStats;
-          this.render();
-        });
+      this.renderTrigger(snap);
+      if (this.isOpen) {
+        this.renderMenu(snap);
       }
     }
 
     destroy() {
       this.destroyed = true;
       clearTimeout(this.hideTimer);
-      clearTimeout(this.toastTimer);
       document.removeEventListener('click', this.onDocClick, true);
       document.removeEventListener('fullscreenchange', this.onFullscreen);
+      if (this.hoverTarget) {
+        this.hoverTarget.removeEventListener('mousemove', this.onHoverShow);
+        this.hoverTarget.removeEventListener('mouseenter', this.onHoverShow);
+        this.hoverTarget.removeEventListener('mouseleave', this.onHoverLeave);
+      }
       if (this.hostEl && this.hostEl.parentNode) {
         this.hostEl.parentNode.removeChild(this.hostEl);
       }
@@ -939,7 +723,6 @@
     const activeSessions = engine.getPlayers();
     const activeIds = new Set(activeSessions.map((s) => s.id));
 
-    // Remove stale overlays
     for (const [id, overlay] of overlays.entries()) {
       if (!activeIds.has(id)) {
         overlay.destroy();
@@ -947,7 +730,6 @@
       }
     }
 
-    // Create or update overlays
     for (const session of activeSessions) {
       let overlay = overlays.get(session.id);
       if (!overlay) {
@@ -959,7 +741,6 @@
     }
   }
 
-  // Keyboard shortcuts: Shift+Q toggles quality menu on active player; Escape closes menus
   document.addEventListener('keydown', (e) => {
     const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;

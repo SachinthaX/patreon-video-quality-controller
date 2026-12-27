@@ -1,36 +1,37 @@
 # Patreon Video Quality Controller
 
-A lightweight **Manifest V3** Chrome extension that brings a **YouTube-style video quality selector**, a **toolbar toolbox with Hard-Lock & Data-Saver Cap controls**, and **smooth mid-playback quality switching** to Patreon's native video player — genuinely reducing video bandwidth consumption.
-
-> **Status:** Initial v1.0.0 release — ready for live testing on Patreon native (Mux/HLS) videos.
+A lightweight **Manifest V3** Chrome extension that adds a minimal in-player video quality selector, a compact toolbar popup, and a full-tab Options & Info page with hard-lock, smooth mid-playback switching, and real data-saver controls for Patreon native videos.
 
 ---
 
 ## Why This Exists
 
-Patreon's mobile app lets you choose video quality, while the desktop web player hides quality selection and relies purely on automatic adaptive bitrate (ABR). Under the hood, Patreon Video streams adaptive **HLS (`.m3u8`)** via **Mux**, meaning separate lower-bitrate renditions already exist on the server. This extension unlocks direct control over those renditions so Chrome downloads smaller video segments instead of streaming 1080p unnecessarily.
+Patreon's mobile app allows choosing video quality, while the desktop web player relies purely on automatic adaptive bitrate (ABR). Under the hood, Patreon Video streams adaptive **HLS (`.m3u8`)** via **Mux**, so separate lower-bitrate renditions already exist on the server. This extension controls Patreon's underlying HLS.js engine directly so Chrome downloads smaller video segments instead of streaming 1080p unnecessarily.
 
 ---
 
 ## Features
 
-- **YouTube-Style In-Player Quality Menu**
-  - Shadow-DOM isolated dark frosted-glass quality pill and menu on every native Patreon video.
-  - Fullscreen-ready (automatically re-parents when entering/exiting fullscreen) and toggleable with `Shift+Q`.
-  - Shows exact stream resolutions, bitrates, quality tags (`FHD`, `HD`, `SD`, `SAVER`), switching spinner, inline **Auto / Max Cap / Hard Lock** toggles, and an expandable live **Stats** drawer.
-- **Smooth Mid-Playback Quality Switching (No Page Reload)**
-  - **Seamless** *(default)*: Uses `hls.nextLevel` to switch cleanly at the next ~2–4s segment boundary with zero stutter or black frame.
-  - **Zero-Waste**: Uses `hls.loadLevel` to finish already-buffered segments first so zero downloaded bytes are wasted.
-  - **Instant**: Uses `hls.currentLevel` to flush the forward buffer and jump immediately.
-- **Toolbar Toolbox & Enforcement Modes**
-  - **Auto**: Standard adaptive streaming.
-  - **Max Cap (Data Saver)**: Sets `hls.autoLevelCapping` so the stream never exceeds your chosen resolution (e.g., 480p), while still adapting down on slow connections.
-  - **Hard Lock**: Strictly pins playback to your chosen resolution with a watchdog that re-applies the lock if player resizes/resets try to revert to Auto.
-  - **Strict Manifest Filter** *(optional)*: Network-layer `.m3u8` filtering fallback while keeping `#EXT-X-MEDIA` audio and subtitle tracks intact.
-- **Startup Zero-Burst Optimization**
-  - Reorders `#EXT-X-STREAM-INF` in the Mux master `.m3u8` so Segment #0 starts at your target quality **without** stripping higher renditions — preserving instant mid-playback upgrades to 720p/1080p.
-- **Live Data Monitor & Dynamic Toolbar Badge**
-  - Displays actual decoded resolution (`videoWidth × videoHeight`), active engine (`HLS.js Smooth`, `Mux Renditions`, `Video.js`, `Manifest Guard`), video bytes transferred, estimated MB saved, and % bandwidth reduction.
+- **Minimal In-Player Quality Menu**
+  - Clean, YouTube-style Shadow DOM quality button and menu on every Patreon native video (with fullscreen support and `Shift+Q` / `Esc` shortcuts).
+  - Lists detected resolutions with bitrates, current playing state, and a compact `Auto | Cap | Lock` mode bar.
+- **Compact Toolbar Popup**
+  - Quick ON/OFF toggle, live stream status, mode switch (`Auto`, `Max Cap`, `Hard Lock`), resolution grid, session savings summary, and an **All Options & Info** button that opens the full settings page in a new tab.
+- **Full-Tab Options & Info Page**
+  - Dedicated Chrome extension options page (`src/options/options.html`) containing all playback defaults, smooth switching modes, interface toggles, live multi-tab Patreon telemetry monitor, data-saving verification steps, and privacy notes.
+- **Smooth Mid-Playback Switching (No Reload)**
+  - **Seamless** *(default)*: Switches on the next 2-4s segment boundary (`hls.nextLevel`) with zero playback stutter.
+  - **Zero-Waste**: Lets already-buffered chunks finish playing before switching (`hls.loadLevel`) so zero bytes are discarded.
+  - **Instant**: Flushes forward buffer and snaps immediately (`hls.currentLevel`).
+- **Real Data Reduction & Hard-Lock Enforcement**
+  - **Max Cap (Data Saver)**: Caps ABR via `hls.autoLevelCapping` so playback never exceeds your chosen resolution while still stepping down on slow connections.
+  - **Hard Lock**: Strictly pins playback to your chosen resolution with a watchdog that re-applies the lock if the player tries to reset.
+  - **Startup Variant Reordering**: Places your target rendition first in the master `.m3u8` so Segment #0 avoids a 1080p burst while keeping higher resolutions available for smooth mid-video upgrades.
+  - **Strict Manifest Filter (Optional Fallback)**: Strips disallowed renditions at the network layer while preserving `#EXT-X-MEDIA` audio and subtitle tracks.
+- **Security & Standards**
+  - Manifest V3 with strict `extension_pages` CSP, `minimum_chrome_version: "111"`, and least-privilege permissions (`storage`, `activeTab`, `patreon.com` only).
+  - Zero `innerHTML` usage across all scripts (strict DOM APIs and `textContent` only).
+  - Strict same-origin `postMessage` target and origin verification between `MAIN` and `ISOLATED` worlds.
 
 ---
 
@@ -42,53 +43,57 @@ Patreon's mobile app lets you choose video quality, while the desktop web player
    ```
 2. Open `chrome://extensions` in Chrome, Brave, or Edge.
 3. Enable **Developer mode** (top-right toggle).
-4. Click **Load unpacked** and select the cloned project folder.
+4. Click **Load unpacked** and select the project folder.
 5. Open any Patreon post with a native video:
-   - Use the **quality gear button** in the bottom-right of the video player (or press `Shift+Q`).
-   - Click the **extension toolbar icon** for the full toolbox, Hard-Lock controls, switch speed, and live data monitor.
+   - Click the compact **quality button** above Patreon's right-side player controls (or press `Shift+Q`).
+   - Click the **extension toolbar icon** for quick controls, or click **All Options & Info** to open the full settings tab.
 
 ---
 
 ## Verifying Real Data Reduction
 
-1. Open a native Patreon video and open Chrome DevTools (`F12`) → **Network** tab.
-2. Filter requests by `m4s`, `ts`, or `mux`.
+1. Open a Patreon native video and press `F12` to open Chrome DevTools -> **Network** tab.
+2. Filter requests by `mux` or `chunk`.
 3. Watch for 30 seconds at **1080p** and note the transferred size.
-4. Switch smoothly to **360p** or **480p** (**Max Cap** or **Hard Lock**) and watch incoming segment payload sizes drop proportionally to bitrate (typically 65%–85% smaller than 1080p).
+4. Switch smoothly to **480p** or **270p** (**Max Cap** or **Hard Lock**) and compare transferred segment sizes (typically 65%-80% fewer bytes than 1080p).
 
-*(Note: Creators who embed YouTube or Vimeo iframes use those platforms' built-in quality menus; this extension targets Patreon's native Mux/HLS video player.)*
+*(Note: Creators who embed YouTube or Vimeo iframes use those platforms' own built-in quality controls; this extension targets Patreon's native Mux/HLS video player.)*
 
 ---
 
 ## Project Structure
 
 ```text
-├── manifest.json                   # Chrome Manifest V3 config (MAIN + ISOLATED worlds)
-├── icons/                          # Extension icons (16, 32, 48, 128 px)
+├── manifest.json                     # Chrome Manifest V3 config (MAIN + ISOLATED + options_ui)
+├── icons/                            # Extension icons (16, 32, 48, 128 px)
 ├── src/
-│   ├── shared/constants.js         # Shared defaults, modes, switch styles & formatters
-│   ├── background/service-worker.js# Per-tab telemetry cache & live toolbar badge
+│   ├── shared/constants.js           # Shared defaults, modes, switch styles & formatters
+│   ├── background/service-worker.js  # Per-tab session state, badge & options relay
 │   ├── page/
-│   │   ├── bridge.js               # ISOLATED world chrome.storage <-> MAIN world bridge
-│   │   ├── manifest-parser.js      # HLS .m3u8 parser, variant reorderer & strict filter
-│   │   ├── hls-engine.js           # Multi-engine discovery, smooth switcher & telemetry
-│   │   └── player-ui.js            # YouTube-style Shadow DOM player menu & fullscreen host
-│   └── popup/
-│       ├── popup.html              # Toolbar toolbox UI
-│       ├── popup.css               # Dark Patreon/YouTube styling
-│       └── popup.js                # Toolbox controls & live state sync
+│   │   ├── bridge.js                 # ISOLATED world chrome.storage <-> MAIN world bridge
+│   │   ├── manifest-parser.js        # HLS .m3u8 parser, variant reorderer & strict filter
+│   │   ├── hls-engine.js             # Multi-engine discovery, smooth switcher & telemetry
+│   │   └── player-ui.js              # Minimal Shadow DOM in-player menu & fullscreen host
+│   ├── popup/
+│   │   ├── popup.html                # Compact toolbar popup
+│   │   ├── popup.css                 # Minimal dark styling
+│   │   └── popup.js                  # Quick controls & Options page launcher
+│   └── options/
+│       ├── options.html              # Full-tab Options & Info page
+│       ├── options.css               # Clean Chrome-style settings layout
+│       └── options.js                # Full settings & live Patreon monitor controller
 └── tests/
-    ├── verify_extension.py         # Manifest, icon, delimiter & DOM-binding verifier
-    └── test_harness.html           # Offline mock <mux-player> + hls.js test page
+    ├── verify_extension.py           # Manifest, icon, security, em-dash & DOM verifier
+    └── test_harness.html             # Offline mock player & hls.js test page
 ```
 
 ---
 
 ## Verification & Local Testing
 
-Run the static/asset verification script:
+Run the automated static, security, and hygiene checks:
 ```bash
 python tests/verify_extension.py
 ```
 
-Or open `tests/test_harness.html` directly in Chrome to test the Shadow-DOM `<mux-player>` discovery, YouTube-style menu, smooth switching, and Hard-Lock watchdog offline.
+Or open `tests/test_harness.html` directly in Chrome to test the in-player quality menu, smooth switching, and Hard-Lock watchdog offline.

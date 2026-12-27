@@ -91,7 +91,10 @@
     scheduleTelemetryReport();
   }
 
+  const TARGET_ORIGIN = root.location && root.location.origin ? root.location.origin : '';
+
   function postToBridge(type, payload) {
+    if (!TARGET_ORIGIN || TARGET_ORIGIN === 'null') return;
     try {
       root.postMessage(
         {
@@ -100,7 +103,7 @@
           type,
           payload,
         },
-        '*'
+        TARGET_ORIGIN
       );
     } catch (_) {
       // Ignore detached window
@@ -556,7 +559,7 @@
           try {
             const proto = Object.getPrototypeOf(candidate);
             if (patchHlsPrototype(proto)) {
-              // Restore native bind immediately — zero ongoing overhead!
+              // Restore native bind immediately - zero ongoing overhead
               Function.prototype.bind = origBind;
             }
             registerCapturedHls(candidate, candidate._media || candidate.media);
@@ -1357,10 +1360,17 @@
     emitChange('settings-changed', null);
   }
 
-  // Listen to bridge messages from ISOLATED world (settings sync & popup commands)
+  // Listen to strictly validated same-origin bridge messages from ISOLATED world
   root.addEventListener('message', (event) => {
-    if (event.source !== root || !event.data || event.data.channel !== MESSAGE_CHANNEL) return;
-    if (event.data.source !== 'isolated') return;
+    if (
+      event.source !== root ||
+      (TARGET_ORIGIN && TARGET_ORIGIN !== 'null' && event.origin !== TARGET_ORIGIN) ||
+      !event.data ||
+      event.data.channel !== MESSAGE_CHANNEL ||
+      event.data.source !== 'isolated'
+    ) {
+      return;
+    }
 
     const { type, payload } = event.data;
 

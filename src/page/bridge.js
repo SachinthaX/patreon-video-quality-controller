@@ -1,6 +1,7 @@
 /**
  * ISOLATED-world content script bridge.
  * Syncs chrome.storage.sync <-> localStorage cache <-> MAIN world engine & background service worker.
+ * Enforces strict same-origin postMessage verification.
  */
 (function () {
   'use strict';
@@ -10,6 +11,7 @@
   globalThis.__PQC_BRIDGE_LOADED__ = true;
 
   const { STORAGE_KEY, LOCAL_CACHE_KEY, MESSAGE_CHANNEL, MSG, DEFAULT_SETTINGS, sanitizeSettings } = shared;
+  const TARGET_ORIGIN = window.location.origin;
 
   let currentSettings = Object.assign({}, DEFAULT_SETTINGS);
   let lastState = null;
@@ -18,11 +20,12 @@
     try {
       window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(settings));
     } catch (_) {
-      // Ignore private/restricted storage contexts
+      // Ignore restricted storage contexts
     }
   }
 
   function postToMain(type, payload) {
+    if (!TARGET_ORIGIN || TARGET_ORIGIN === 'null') return;
     window.postMessage(
       {
         channel: MESSAGE_CHANNEL,
@@ -30,7 +33,7 @@
         type,
         payload,
       },
-      '*'
+      TARGET_ORIGIN
     );
   }
 
@@ -45,10 +48,17 @@
     postToMain(MSG.SETTINGS_UPDATE, currentSettings);
   }
 
-  // Listen for messages from MAIN world
+  // Listen for strictly validated same-origin messages from MAIN world
   window.addEventListener('message', (event) => {
-    if (event.source !== window || !event.data || event.data.channel !== MESSAGE_CHANNEL) return;
-    if (event.data.source !== 'main') return;
+    if (
+      event.source !== window ||
+      event.origin !== TARGET_ORIGIN ||
+      !event.data ||
+      event.data.channel !== MESSAGE_CHANNEL ||
+      event.data.source !== 'main'
+    ) {
+      return;
+    }
 
     const { type, payload } = event.data;
 
@@ -57,11 +67,10 @@
       return;
     }
 
-    if (type === MSG.UPDATE_SETTINGS && payload) {
+    if (type === MSG.UPDATE_SETTINGS && payload && typeof payload === 'object') {
       const next = sanitizeSettings(Object.assign({}, currentSettings, payload));
       currentSettings = next;
       mirrorToLocalCache(next);
-      // Persist to chrome.storage.sync if user enabled rememberPreference or changed a preference flag
       if (
         next.rememberPreference ||
         payload.rememberPreference !== undefined ||
@@ -76,7 +85,7 @@
       return;
     }
 
-    if (type === MSG.TELEMETRY_UPDATE && payload) {
+    if (type === MSG.TELEMETRY_UPDATE && payload && typeof payload === 'object') {
       lastState = payload;
       chrome.runtime
         .sendMessage({
@@ -90,7 +99,7 @@
     }
   });
 
-  // React to settings updated via popup or another tab
+  // React to settings updated via popup, options page, or another tab
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync' || !changes[STORAGE_KEY]) return;
     currentSettings = sanitizeSettings(changes[STORAGE_KEY].newValue);
@@ -98,12 +107,14 @@
     postToMain(MSG.SETTINGS_UPDATE, currentSettings);
   });
 
-  // React to direct commands from popup (e.g., instant quality switch, reset stats, refresh state)
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || !message.type) return false;
+  // React to direct commands from popup or background service worker
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!sender || sender.id !== chrome.runtime.id || !message || typeof message.type !== 'string') {
+      return false;
+    }
 
     if (message.type === MSG.SEND_TAB_COMMAND) {
-      postToMain(MSG.COMMAND, message.command || {});
+      postToMain(MSG.COMMAND, message.command && typeof message.command === 'object' ? message.command : {});
       sendResponse({ ok: true });
       return false;
     }
@@ -117,6 +128,5 @@
     return false;
   });
 
-  // Kick off initial sync immediately at document_start
   loadAndSyncSettings();
 })();

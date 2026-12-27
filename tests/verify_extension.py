@@ -1,13 +1,12 @@
 """
 Generates crisp anti-aliased PNG extension icons (16, 32, 48, 128 px)
-and runs static + functional verification checks on the Chrome extension.
+and runs static, security, hygiene, and Chrome MV3 verification checks.
 """
 import json
 import math
 import os
 import re
 import struct
-import sys
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,7 +26,7 @@ def encode_png_rgba(width: int, height: int, pixels: bytes) -> bytes:
     raw = bytearray()
     stride = width * 4
     for y in range(height):
-        raw.append(0)  # Filter type 0 (None)
+        raw.append(0)
         raw.extend(pixels[y * stride : (y + 1) * stride])
 
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
@@ -40,12 +39,7 @@ def encode_png_rgba(width: int, height: int, pixels: bytes) -> bytes:
 
 
 def sample_icon_pixel(nx: float, ny: float):
-    """
-    Vector shader for the Patreon Quality Controller icon in normalized [0, 1] space:
-    - Rounded coral-red gradient squircle
-    - Crisp white play triangle + subtle emerald quality-dot accent
-    """
-    # Rounded rectangle SDF centered at (0.5, 0.5)
+    """Minimal monochrome/neutral dark rounded icon with crisp white play mark."""
     cx, cy = abs(nx - 0.5), abs(ny - 0.5)
     half = 0.44
     radius = 0.14
@@ -55,23 +49,15 @@ def sample_icon_pixel(nx: float, ny: float):
     if dist > 0.0:
         return (0, 0, 0, 0)
 
-    # Smooth coral -> rose gradient background
-    t = min(max((nx + ny) * 0.5, 0.0), 1.0)
-    r = int(255 * (1 - t) + 225 * t)
-    g = int(72 * (1 - t) + 29 * t)
-    b = int(82 * (1 - t) + 72 * t)
-    a = 255
+    # Clean matte charcoal background with subtle border
+    if dist > -0.03:
+        return (63, 63, 70, 255)
+    r, g, b, a = (24, 24, 27, 255)
 
-    # Subtle inner border highlight
-    if dist > -0.025:
-        r = min(255, r + 18)
-        g = min(255, g + 18)
-        b = min(255, b + 18)
-
-    # Play triangle centered slightly left of center: vertices (0.37, 0.28), (0.37, 0.72), (0.72, 0.50)
-    ax, ay = 0.36, 0.27
-    bx, by = 0.36, 0.73
-    px, py = 0.72, 0.50
+    # Play triangle centered cleanly
+    ax, ay = 0.37, 0.27
+    bx, by = 0.37, 0.73
+    px, py = 0.73, 0.50
 
     def sign(x1, y1, x2, y2, x3, y3):
         return (x1 - x3) * (y2 - y3) - (x2 - x3) * (y1 - y3)
@@ -82,15 +68,7 @@ def sample_icon_pixel(nx: float, ny: float):
     has_neg = (d1 < 0) or (d2 < 0) or (d3 < 0)
     has_pos = (d1 > 0) or (d2 > 0) or (d3 > 0)
     if not (has_neg and has_pos):
-        return (255, 255, 255, 255)
-
-    # Emerald quality-saver badge dot in bottom-right corner
-    dx, dy = nx - 0.74, ny - 0.74
-    d_dot = math.hypot(dx, dy)
-    if d_dot < 0.145:
-        if d_dot > 0.105:
-            return (20, 20, 24, 255)  # Dark cutout ring
-        return (16, 185, 129, 255)    # Emerald accent
+        return (244, 244, 245, 255)
 
     return (r, g, b, a)
 
@@ -151,13 +129,11 @@ def check_js_delimiters(path: str):
             line += 1
             i += 1
             continue
-        # Line comment
         if ch == "/" and nxt == "/":
             i += 2
             while i < n and src[i] != "\n":
                 i += 1
             continue
-        # Block comment
         if ch == "/" and nxt == "*":
             i += 2
             while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
@@ -166,7 +142,6 @@ def check_js_delimiters(path: str):
                 i += 1
             i += 2
             continue
-        # Single / double quotes
         if ch in ("'", '"'):
             quote = ch
             i += 1
@@ -181,7 +156,6 @@ def check_js_delimiters(path: str):
                     line += 1
                 i += 1
             continue
-        # Template literal (handles ${...} expressions cleanly)
         if ch == "`":
             i += 1
             while i < n:
@@ -199,7 +173,6 @@ def check_js_delimiters(path: str):
                     line += 1
                 i += 1
             continue
-        # Regex literal heuristic (after operator / keyword / open delim)
         if ch == "/":
             prev = src[:i].rstrip()
             if prev and prev[-1] in "=(,[!:&|?;{}" or prev.endswith("return"):
@@ -228,7 +201,6 @@ def check_js_delimiters(path: str):
             top_ch, top_line, kind = stack.pop()
             assert top_ch == pairs[ch], f"Mismatched '{top_ch}' (line {top_line}) closed by '{ch}' (line {line}) in {path}"
             if kind == "template":
-                # Resume template literal scanning
                 i += 1
                 while i < n:
                     if src[i] == "\\":
@@ -250,26 +222,72 @@ def check_js_delimiters(path: str):
     assert not stack, f"Unclosed delimiters in {path}: {stack}"
 
 
+def check_no_em_or_en_dash():
+    """Verify zero em-dashes (U+2014) or en-dashes (U+2013) exist in any project text file."""
+    text_exts = {".js", ".html", ".css", ".json", ".md", ".py", ".txt"}
+    violations = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in (".git", "__pycache__", "node_modules")]
+        for fn in filenames:
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in text_exts:
+                continue
+            full = os.path.join(dirpath, fn)
+            rel = os.path.relpath(full, ROOT)
+            with open(full, "r", encoding="utf-8") as f:
+                for lineno, line in enumerate(f, 1):
+                    if "\u2014" in line or "\u2013" in line:
+                        violations.append(f"{rel}:{lineno}: {line.strip()[:90]}")
+    assert not violations, "Found em-dash/en-dash characters:\n" + "\n".join(violations)
+
+
+def check_security_patterns(js_files):
+    """Verify zero innerHTML assignments, eval, or wildcard postMessage('*', ...)."""
+    for rel in js_files:
+        full = os.path.join(ROOT, rel)
+        with open(full, "r", encoding="utf-8") as f:
+            src = f.read()
+        assert ".innerHTML" not in src, f"Security violation: .innerHTML used in {rel}"
+        assert "eval(" not in src, f"Security violation: eval() used in {rel}"
+        assert "postMessage(" not in src or ", '*'" not in src, f"Security violation: wildcard postMessage('*', ...) in {rel}"
+
+
+def check_dom_bindings(html_rel, js_rel):
+    with open(os.path.join(ROOT, html_rel), "r", encoding="utf-8") as f:
+        html = f.read()
+    with open(os.path.join(ROOT, js_rel), "r", encoding="utf-8") as f:
+        js = f.read()
+
+    html_ids = set(re.findall(r'id="([^"]+)"', html))
+    js_ids = set(re.findall(r"getElementById\('([^']+)'\)", js))
+    missing = js_ids - html_ids
+    assert not missing, f"{js_rel} references missing IDs in {html_rel}: {missing}"
+    return len(js_ids)
+
+
 def verify_extension():
-    print("1. Generating & verifying PNG icons...")
+    print("1. Generating & verifying minimal matte PNG icons...")
     for size in (16, 32, 48, 128):
         out = os.path.join(ICONS_DIR, f"icon{size}.png")
         generate_icon(size, out)
         verify_png(out, size)
         print(f"   OK: icons/icon{size}.png ({size}x{size})")
 
-    print("2. Validating manifest.json & referenced files...")
+    print("2. Validating manifest.json, CSP, options_ui & referenced files...")
     manifest_path = os.path.join(ROOT, "manifest.json")
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = json.load(f)
 
     assert manifest["manifest_version"] == 3, "Must be MV3"
-    assert manifest["background"]["service_worker"], "Missing service_worker"
-    assert manifest["action"]["default_popup"], "Missing default_popup"
+    assert int(manifest.get("minimum_chrome_version", "0")) >= 111, "minimum_chrome_version must be >= 111"
+    assert manifest.get("content_security_policy", {}).get("extension_pages"), "Missing strict MV3 CSP"
+    assert manifest.get("options_ui", {}).get("page") == "src/options/options.html", "Missing options_ui page"
+    assert manifest.get("options_ui", {}).get("open_in_tab") is True, "options_ui.open_in_tab must be true"
 
     referenced_files = [
         manifest["background"]["service_worker"],
         manifest["action"]["default_popup"],
+        manifest["options_ui"]["page"],
         *manifest["icons"].values(),
         *manifest["action"]["default_icon"].values(),
     ]
@@ -282,14 +300,13 @@ def verify_extension():
         assert os.path.isfile(full), f"Missing referenced file: {rel}"
     print(f"   OK: all {len(set(referenced_files))} manifest-referenced files exist")
 
-    # Verify MAIN + ISOLATED content script worlds are properly configured
     worlds = {cs.get("world") for cs in manifest["content_scripts"]}
     assert worlds == {"MAIN", "ISOLATED"}, f"Expected MAIN and ISOLATED worlds, got {worlds}"
     for cs in manifest["content_scripts"]:
         assert cs.get("run_at") == "document_start", "Content scripts must run at document_start"
     print("   OK: MAIN + ISOLATED worlds configured at document_start")
 
-    print("3. Checking JS syntax/delimiter balance & popup DOM bindings...")
+    print("3. Checking JS delimiter balance, security patterns & DOM bindings...")
     js_files = [
         "src/shared/constants.js",
         "src/background/service-worker.js",
@@ -298,24 +315,24 @@ def verify_extension():
         "src/page/hls-engine.js",
         "src/page/player-ui.js",
         "src/popup/popup.js",
+        "src/options/options.js",
     ]
     for rel in js_files:
         check_js_delimiters(os.path.join(ROOT, rel))
         print(f"   OK: {rel}")
 
-    # Cross-check every getElementById(...) in popup.js exists in popup.html
-    with open(os.path.join(ROOT, "src/popup/popup.html"), "r", encoding="utf-8") as f:
-        popup_html = f.read()
-    with open(os.path.join(ROOT, "src/popup/popup.js"), "r", encoding="utf-8") as f:
-        popup_js = f.read()
+    check_security_patterns(js_files)
+    print("   OK: zero innerHTML, zero eval(), zero wildcard postMessage('*')")
 
-    html_ids = set(re.findall(r'id="([^"]+)"', popup_html))
-    js_ids = set(re.findall(r"getElementById\('([^']+)'\)", popup_js))
-    missing_ids = js_ids - html_ids
-    assert not missing_ids, f"popup.js references missing HTML IDs: {missing_ids}"
-    print(f"   OK: all {len(js_ids)} popup.js DOM element bindings match popup.html")
+    popup_count = check_dom_bindings("src/popup/popup.html", "src/popup/popup.js")
+    options_count = check_dom_bindings("src/options/options.html", "src/options/options.js")
+    print(f"   OK: popup ({popup_count} IDs) & options ({options_count} IDs) DOM bindings verified")
 
-    print("\nALL STATIC & ASSET CHECKS PASSED!")
+    print("4. Checking zero em-dash / en-dash across entire repository...")
+    check_no_em_or_en_dash()
+    print("   OK: zero em-dash or en-dash characters found")
+
+    print("\nALL STATIC, SECURITY, ASSET & HYGIENE CHECKS PASSED!")
 
 
 if __name__ == "__main__":
