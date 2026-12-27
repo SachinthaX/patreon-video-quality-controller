@@ -1,6 +1,6 @@
 /**
- * Minimal YouTube-style In-Player Quality Selector Overlay (Shadow DOM isolated).
- * Built strictly with DOM APIs (zero innerHTML) for XSS safety and clean neutral styling.
+ * Native Patreon-styled In-Player Quality Selector Overlay (Shadow DOM isolated).
+ * Built strictly with DOM APIs (zero innerHTML) for XSS safety.
  */
 (function (root) {
   'use strict';
@@ -19,8 +19,8 @@
       inset: 0 !important;
       pointer-events: none !important;
       z-index: 2147483640 !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-      color: #f4f4f5;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #ffffff;
       user-select: none;
       -webkit-user-select: none;
     }
@@ -32,7 +32,7 @@
     .pqc-anchor {
       position: absolute;
       right: 14px;
-      bottom: 74px;
+      bottom: 72px;
       display: flex;
       flex-direction: column;
       align-items: flex-end;
@@ -58,31 +58,29 @@
       align-items: center;
       gap: 6px;
       height: 30px;
-      padding: 0 10px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 6px;
-      background: rgba(18, 18, 20, 0.86);
-      color: #f4f4f5;
+      padding: 0 11px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 9999px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #ffffff;
       font-size: 12px;
-      font-weight: 500;
+      font-weight: 600;
       font-variant-numeric: tabular-nums;
       cursor: pointer;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
       transition: background 0.14s ease, border-color 0.14s ease;
       outline: none;
     }
 
     .pqc-trigger:hover,
     .pqc-trigger:focus-visible {
-      background: rgba(28, 28, 32, 0.96);
-      border-color: rgba(255, 255, 255, 0.3);
+      background: rgba(20, 20, 20, 0.94);
+      border-color: rgba(255, 255, 255, 0.36);
     }
 
     .pqc-icon {
       width: 14px;
       height: 14px;
       flex-shrink: 0;
-      opacity: 0.9;
       transition: transform 0.2s ease;
     }
 
@@ -109,14 +107,14 @@
       position: absolute;
       right: 0;
       bottom: 38px;
-      width: 214px;
+      width: 216px;
       max-height: min(320px, calc(100vh - 130px));
       display: flex;
       flex-direction: column;
-      border-radius: 8px;
-      background: rgba(20, 20, 22, 0.96);
+      border-radius: 12px;
+      background: #141414;
       border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
       overflow: hidden;
       opacity: 0;
       transform: translateY(4px);
@@ -134,25 +132,28 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 9px 12px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 12.5px;
     }
 
     .pqc-header-title {
-      font-weight: 600;
-      color: #f4f4f5;
+      font-weight: 700;
+      color: #ffffff;
     }
 
     .pqc-header-state {
-      font-size: 11px;
-      color: #a1a1aa;
+      font-size: 11.5px;
+      color: #a3a3a3;
       font-variant-numeric: tabular-nums;
     }
 
     .pqc-list {
       overflow-y: auto;
-      padding: 4px 0;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
       scrollbar-width: thin;
       scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
     }
@@ -163,12 +164,13 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 7px 12px;
+      padding: 7px 9px;
       border: 0;
+      border-radius: 8px;
       background: transparent;
-      color: #d4d4d8;
-      font-size: 12.5px;
-      font-weight: 400;
+      color: #e5e5e5;
+      font-size: 13px;
+      font-weight: 500;
       cursor: pointer;
       text-align: left;
       transition: background 0.1s ease;
@@ -176,7 +178,7 @@
 
     .pqc-item:hover,
     .pqc-item:focus-visible {
-      background: rgba(255, 255, 255, 0.09);
+      background: rgba(255, 255, 255, 0.1);
       color: #ffffff;
       outline: none;
     }
@@ -204,7 +206,7 @@
 
     .pqc-bitrate {
       font-size: 11px;
-      color: #71717a;
+      color: #737373;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -212,35 +214,34 @@
     .pqc-mode-bar {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 3px;
-      padding: 6px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(0, 0, 0, 0.2);
+      gap: 4px;
+      padding: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      background: #0a0a0a;
     }
 
     .pqc-mode-btn {
       padding: 5px 4px;
-      border: 1px solid transparent;
-      border-radius: 5px;
+      border: 0;
+      border-radius: 9999px;
       background: transparent;
-      color: #a1a1aa;
-      font-size: 11px;
-      font-weight: 500;
+      color: #a3a3a3;
+      font-size: 11.5px;
+      font-weight: 600;
       cursor: pointer;
       transition: background 0.12s ease, color 0.12s ease;
     }
 
     .pqc-mode-btn:hover,
     .pqc-mode-btn:focus-visible {
-      background: rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.1);
       color: #ffffff;
       outline: none;
     }
 
     .pqc-mode-btn.active {
-      background: rgba(255, 255, 255, 0.15);
-      color: #ffffff;
-      font-weight: 600;
+      background: #ffffff;
+      color: #000000;
     }
   `;
 
@@ -366,7 +367,7 @@
       this.triggerBtn = document.createElement('button');
       this.triggerBtn.type = 'button';
       this.triggerBtn.className = 'pqc-trigger';
-      this.triggerBtn.title = 'Video Quality (Shift+Q)';
+      this.triggerBtn.title = 'Video quality (Shift+Q)';
       this.triggerBtn.setAttribute('aria-haspopup', 'menu');
       this.triggerBtn.setAttribute('aria-expanded', 'false');
 
@@ -413,8 +414,7 @@
           (fsEl.shadowRoot && fsEl.shadowRoot.contains(this.session.video));
 
         if (containsVideo) {
-          const target = fsEl.shadowRoot ? fsEl.shadowRoot : fsEl;
-          this.mountInto(target);
+          this.mountInto(fsEl.shadowRoot ? fsEl.shadowRoot : fsEl);
           return;
         }
       }
@@ -537,10 +537,10 @@
     handleSelectHeight(height) {
       const snap = this.session.getSnapshot();
       if (height === 0) {
-        engine.setPlayerQuality(this.session, MODES.AUTO, 0, false);
+        engine.setPlayerQuality(this.session, MODES.AUTO, 0);
       } else {
         const nextMode = snap.policyMode === MODES.CAP ? MODES.CAP : MODES.LOCK;
-        engine.setPlayerQuality(this.session, nextMode, height, false);
+        engine.setPlayerQuality(this.session, nextMode, height);
       }
       this.setOpen(false);
     }
@@ -548,7 +548,7 @@
     handleSelectMode(mode) {
       const snap = this.session.getSnapshot();
       const height = mode === MODES.AUTO ? 0 : snap.preferredHeight || snap.playingHeight || 480;
-      engine.setPlayerQuality(this.session, mode, height, false);
+      engine.setPlayerQuality(this.session, mode, height);
       this.render();
     }
 
@@ -590,9 +590,7 @@
 
       const check = document.createElement('span');
       check.className = 'pqc-check';
-      if (isSelected) {
-        check.appendChild(createCheckIcon());
-      }
+      if (isSelected) check.appendChild(createCheckIcon());
       left.appendChild(check);
 
       const label = document.createElement('span');
@@ -615,7 +613,6 @@
     renderMenu(snap) {
       this.menuEl.textContent = '';
 
-      // Header
       const header = document.createElement('div');
       header.className = 'pqc-header';
       const title = document.createElement('span');
@@ -634,7 +631,6 @@
       header.appendChild(state);
       this.menuEl.appendChild(header);
 
-      // Quality list
       const list = document.createElement('div');
       list.className = 'pqc-list';
 
@@ -647,34 +643,29 @@
 
       for (const tier of tiers) {
         const isSelected = snap.policyMode !== MODES.AUTO && tier.height === selectedHeight;
-        const row = this.buildMenuItem(
-          tier.height + 'p',
-          formatBitrate(tier.bandwidth),
-          isSelected,
-          () => this.handleSelectHeight(tier.height)
+        list.appendChild(
+          this.buildMenuItem(tier.height + 'p', formatBitrate(tier.bandwidth), isSelected, () =>
+            this.handleSelectHeight(tier.height)
+          )
         );
-        list.appendChild(row);
       }
 
       const autoLabel = snap.playingHeight > 0 ? 'Auto (' + snap.playingHeight + 'p)' : 'Auto';
-      const autoRow = this.buildMenuItem(autoLabel, '', snap.policyMode === MODES.AUTO, () =>
-        this.handleSelectHeight(0)
+      list.appendChild(
+        this.buildMenuItem(autoLabel, '', snap.policyMode === MODES.AUTO, () => this.handleSelectHeight(0))
       );
-      list.appendChild(autoRow);
       this.menuEl.appendChild(list);
 
-      // Compact mode selector footer
       const modeBar = document.createElement('div');
       modeBar.className = 'pqc-mode-bar';
       modeBar.setAttribute('role', 'group');
       modeBar.setAttribute('aria-label', 'Quality mode');
 
-      const modes = [
+      for (const m of [
         { id: MODES.AUTO, label: 'Auto', title: 'Adaptive quality' },
         { id: MODES.CAP, label: 'Cap', title: 'Never exceed selected resolution' },
         { id: MODES.LOCK, label: 'Lock', title: 'Hard-lock selected resolution' },
-      ];
-      for (const m of modes) {
+      ]) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = snap.policyMode === m.id ? 'pqc-mode-btn active' : 'pqc-mode-btn';

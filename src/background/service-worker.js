@@ -1,7 +1,7 @@
 /**
  * Manifest V3 Background Service Worker.
  * Manages per-tab live telemetry (backed by chrome.storage.session across SW sleep),
- * toolbar badge updates, and settings/command relay for popup and options page.
+ * toolbar badge updates, and state relay for popup and options page.
  */
 importScripts('../shared/constants.js');
 
@@ -19,9 +19,7 @@ async function saveSessionState(tabId, state) {
   if (chrome.storage && chrome.storage.session) {
     try {
       await chrome.storage.session.set({ [SESSION_PREFIX + tabId]: state });
-    } catch (_) {
-      // Ignore transient session storage errors
-    }
+    } catch (_) {}
   }
 }
 
@@ -37,15 +35,12 @@ async function getSessionState(tabId) {
         tabStates.set(tabId, res[key]);
         return res[key];
       }
-    } catch (_) {
-      // Ignore session storage read failure
-    }
+    } catch (_) {}
   }
   return null;
 }
 
 async function getAllSessionStates() {
-  const entries = [];
   if (chrome.storage && chrome.storage.session) {
     try {
       const all = await chrome.storage.session.get(null);
@@ -60,6 +55,7 @@ async function getAllSessionStates() {
     } catch (_) {}
   }
 
+  const entries = [];
   for (const [tabId, state] of tabStates.entries()) {
     entries.push({ tabId, state });
   }
@@ -72,22 +68,20 @@ function updateBadge(tabId, state) {
 
   if (!state || state.enabled === false) {
     chrome.action.setBadgeText({ tabId, text: state && state.enabled === false ? 'OFF' : '' }).catch(() => {});
-    chrome.action.setBadgeBackgroundColor({ tabId, color: '#3f3f46' }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ tabId, color: '#262626' }).catch(() => {});
     return;
   }
 
   const active = state.activePlayer;
   let text = '';
-  let color = '#3f3f46';
+  let color = '#262626';
 
   if (active && active.playingHeight > 0) {
     text = active.playingHeight >= 1000 ? String(active.playingHeight) : active.playingHeight + 'p';
     if (state.settings && state.settings.mode === MODES.LOCK) {
-      color = '#dc2626';
+      color = '#b91c1c';
     } else if (state.settings && state.settings.mode === MODES.CAP) {
-      color = '#15803d';
-    } else {
-      color = '#3f3f46';
+      color = '#141414';
     }
   }
 
@@ -171,16 +165,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const stored = await chrome.storage.sync.get([STORAGE_KEY]).catch(() => ({}));
       const settings = sanitizeSettings(stored && stored[STORAGE_KEY]);
       sendResponse({ ok: true, states, settings });
-    })();
-    return true;
-  }
-
-  if (message.type === MSG.UPDATE_SETTINGS) {
-    (async () => {
-      const stored = await chrome.storage.sync.get([STORAGE_KEY]).catch(() => ({}));
-      const next = sanitizeSettings(Object.assign({}, stored && stored[STORAGE_KEY], message.patch || {}));
-      await chrome.storage.sync.set({ [STORAGE_KEY]: next });
-      sendResponse({ ok: true, settings: next });
     })();
     return true;
   }

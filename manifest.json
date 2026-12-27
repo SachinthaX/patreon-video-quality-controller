@@ -3,8 +3,8 @@
   "minimum_chrome_version": "111",
   "name": "Patreon Video Quality Controller",
   "short_name": "Patreon Quality",
-  "version": "1.1.0",
-  "description": "Clean video quality selector, hard-lock, smooth mid-playback switching, and data-saver controls for Patreon native videos.",
+  "version": "1.2.0",
+  "description": "Native-style video quality selector, hard-lock, smooth switching, and real data-saver controls for Patreon videos.",
   "permissions": [
     "storage",
     "activeTab"

@@ -224,16 +224,11 @@ https://chunk.mux.com/1080p.m3u8?token=abc`;
         assert(parsed && parsed.tiers.length === 5, 'Parsed 5 unique Mux tiers');
         assert(parsed.tiers[0].height === 1080 && parsed.tiers[4].height === 270, 'Sorted tiers 1080p -> 270p');
 
-        const smooth = M.transformMasterPlaylist(SAMPLE_M3U8, { enabled: true, mode: S.MODES.LOCK, preferredHeight: 480, strictManifestFilter: false });
+        const smooth = M.transformMasterPlaylist(SAMPLE_M3U8, { enabled: true, mode: S.MODES.LOCK, preferredHeight: 480 });
         assert(smooth.modified && smooth.action === 'reorder-start' && smooth.keptCount === 5, 'Smooth mode reorders 480p first while keeping all 5 variants');
         assert(smooth.text.includes('#EXT-X-MEDIA:TYPE=AUDIO'), 'Audio track preserved in smooth mode');
-
-        const strictLock = M.transformMasterPlaylist(SAMPLE_M3U8, { enabled: true, mode: S.MODES.LOCK, preferredHeight: 480, strictManifestFilter: true });
-        assert(strictLock.action === 'strict-lock' && strictLock.keptCount === 1 && strictLock.text.includes('480p.m3u8') && !strictLock.text.includes('1080p.m3u8'), 'Strict Lock strips non-480p variants');
-        assert(strictLock.text.includes('#EXT-X-MEDIA:TYPE=AUDIO'), 'Audio track preserved in strict lock');
-
-        const strictCap = M.transformMasterPlaylist(SAMPLE_M3U8, { enabled: true, mode: S.MODES.CAP, preferredHeight: 480, strictManifestFilter: true });
-        assert(strictCap.action === 'strict-cap' && strictCap.keptCount === 3 && !strictCap.text.includes('720p.m3u8') && strictCap.text.includes('270p.m3u8'), 'Strict Cap keeps <=480p (270p/360p/480p)');
+        assert(M.resolveTargetHeight([270, 360, 480, 720, 1080], 540, S.MODES.CAP) === 480, 'CAP mode never exceeds ceiling (540 -> 480)');
+        assert(M.resolveTargetHeight([270, 360, 480, 720, 1080], 720, S.MODES.LOCK) === 720, 'LOCK mode matches exact tier');
 
         const players = window.__PQC_ENGINE__.getPlayers();
         assert(players.length === 1 && players[0].engineType === 'hls.js', 'Shadow DOM <mux-player> auto-discovered hls.js engine');

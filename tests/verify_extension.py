@@ -1,6 +1,6 @@
 """
-Generates crisp anti-aliased PNG extension icons (16, 32, 48, 128 px)
-and runs static, security, hygiene, and Chrome MV3 verification checks.
+Generates minimal matte PNG extension icons (16, 32, 48, 128 px)
+and runs static, security, hygiene, personal-data-leak, and Chrome MV3 checks.
 """
 import json
 import math
@@ -39,7 +39,7 @@ def encode_png_rgba(width: int, height: int, pixels: bytes) -> bytes:
 
 
 def sample_icon_pixel(nx: float, ny: float):
-    """Minimal monochrome/neutral dark rounded icon with crisp white play mark."""
+    """Patreon-native monochrome icon: deep charcoal rounded tile with crisp white play mark."""
     cx, cy = abs(nx - 0.5), abs(ny - 0.5)
     half = 0.44
     radius = 0.14
@@ -49,12 +49,10 @@ def sample_icon_pixel(nx: float, ny: float):
     if dist > 0.0:
         return (0, 0, 0, 0)
 
-    # Clean matte charcoal background with subtle border
     if dist > -0.03:
-        return (63, 63, 70, 255)
-    r, g, b, a = (24, 24, 27, 255)
+        return (50, 50, 54, 255)
+    r, g, b, a = (20, 20, 20, 255)
 
-    # Play triangle centered cleanly
     ax, ay = 0.37, 0.27
     bx, by = 0.37, 0.73
     px, py = 0.73, 0.50
@@ -68,13 +66,12 @@ def sample_icon_pixel(nx: float, ny: float):
     has_neg = (d1 < 0) or (d2 < 0) or (d3 < 0)
     has_pos = (d1 > 0) or (d2 > 0) or (d3 > 0)
     if not (has_neg and has_pos):
-        return (244, 244, 245, 255)
+        return (255, 255, 255, 255)
 
     return (r, g, b, a)
 
 
 def generate_icon(size: int, out_path: str):
-    """Render icon with 4x4 supersampling anti-aliasing."""
     ss = 4 if size <= 48 else 2
     buf = bytearray(size * size * 4)
     idx = 0
@@ -113,7 +110,6 @@ def verify_png(path: str, expected_size: int):
 
 
 def check_js_delimiters(path: str):
-    """Verify balanced (), [], {} across JS files while respecting strings, templates & comments."""
     with open(path, "r", encoding="utf-8") as f:
         src = f.read()
 
@@ -222,27 +218,36 @@ def check_js_delimiters(path: str):
     assert not stack, f"Unclosed delimiters in {path}: {stack}"
 
 
-def check_no_em_or_en_dash():
-    """Verify zero em-dashes (U+2014) or en-dashes (U+2013) exist in any project text file."""
-    text_exts = {".js", ".html", ".css", ".json", ".md", ".py", ".txt"}
-    violations = []
+def check_text_hygiene():
+    """Verify zero em-dashes, en-dashes, local absolute paths, or JWT tokens in public repo files."""
+    text_exts = {".js", ".html", ".css", ".json", ".md", ".py", ".txt", ".yml", ".yaml", ""}
+    dash_violations = []
+    leak_violations = []
+    leak_pattern = re.compile(r"([A-Z]:\\Users\\|eyJhbGciOi|F:\\\\?nipun)", re.IGNORECASE)
+
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = [d for d in dirnames if d not in (".git", "__pycache__", "node_modules")]
+        dirnames[:] = [d for d in dirnames if d not in (".git", "__pycache__", "node_modules", "dist")]
         for fn in filenames:
             ext = os.path.splitext(fn)[1].lower()
             if ext not in text_exts:
                 continue
             full = os.path.join(dirpath, fn)
             rel = os.path.relpath(full, ROOT)
-            with open(full, "r", encoding="utf-8") as f:
-                for lineno, line in enumerate(f, 1):
-                    if "\u2014" in line or "\u2013" in line:
-                        violations.append(f"{rel}:{lineno}: {line.strip()[:90]}")
-    assert not violations, "Found em-dash/en-dash characters:\n" + "\n".join(violations)
+            try:
+                with open(full, "r", encoding="utf-8") as f:
+                    for lineno, line in enumerate(f, 1):
+                        if "\u2014" in line or "\u2013" in line:
+                            dash_violations.append(f"{rel}:{lineno}: {line.strip()[:90]}")
+                        if rel != os.path.join("tests", "verify_extension.py") and leak_pattern.search(line):
+                            leak_violations.append(f"{rel}:{lineno}: {line.strip()[:90]}")
+            except UnicodeDecodeError:
+                continue
+
+    assert not dash_violations, "Found em-dash/en-dash characters:\n" + "\n".join(dash_violations)
+    assert not leak_violations, "Found local path or token leak:\n" + "\n".join(leak_violations)
 
 
 def check_security_patterns(js_files):
-    """Verify zero innerHTML assignments, eval, or wildcard postMessage('*', ...)."""
     for rel in js_files:
         full = os.path.join(ROOT, rel)
         with open(full, "r", encoding="utf-8") as f:
@@ -266,14 +271,14 @@ def check_dom_bindings(html_rel, js_rel):
 
 
 def verify_extension():
-    print("1. Generating & verifying minimal matte PNG icons...")
+    print("1. Generating & verifying monochrome Patreon-style PNG icons...")
     for size in (16, 32, 48, 128):
         out = os.path.join(ICONS_DIR, f"icon{size}.png")
         generate_icon(size, out)
         verify_png(out, size)
         print(f"   OK: icons/icon{size}.png ({size}x{size})")
 
-    print("2. Validating manifest.json, CSP, options_ui & referenced files...")
+    print("2. Validating manifest.json, CSP, options_ui & public repo docs...")
     manifest_path = os.path.join(ROOT, "manifest.json")
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = json.load(f)
@@ -290,6 +295,10 @@ def verify_extension():
         manifest["options_ui"]["page"],
         *manifest["icons"].values(),
         *manifest["action"]["default_icon"].values(),
+        "LICENSE",
+        "PRIVACY.md",
+        "CONTRIBUTING.md",
+        "README.md",
     ]
     for cs in manifest["content_scripts"]:
         referenced_files.extend(cs.get("js", []))
@@ -297,8 +306,8 @@ def verify_extension():
 
     for rel in sorted(set(referenced_files)):
         full = os.path.join(ROOT, rel)
-        assert os.path.isfile(full), f"Missing referenced file: {rel}"
-    print(f"   OK: all {len(set(referenced_files))} manifest-referenced files exist")
+        assert os.path.isfile(full), f"Missing required file: {rel}"
+    print(f"   OK: all {len(set(referenced_files))} manifest & public repo files exist")
 
     worlds = {cs.get("world") for cs in manifest["content_scripts"]}
     assert worlds == {"MAIN", "ISOLATED"}, f"Expected MAIN and ISOLATED worlds, got {worlds}"
@@ -328,11 +337,11 @@ def verify_extension():
     options_count = check_dom_bindings("src/options/options.html", "src/options/options.js")
     print(f"   OK: popup ({popup_count} IDs) & options ({options_count} IDs) DOM bindings verified")
 
-    print("4. Checking zero em-dash / en-dash across entire repository...")
-    check_no_em_or_en_dash()
-    print("   OK: zero em-dash or en-dash characters found")
+    print("4. Checking zero em-dashes, en-dashes, and zero personal path/token leaks...")
+    check_text_hygiene()
+    print("   OK: clean public repository hygiene verified")
 
-    print("\nALL STATIC, SECURITY, ASSET & HYGIENE CHECKS PASSED!")
+    print("\nALL STATIC, SECURITY, PUBLIC-RELEASE & HYGIENE CHECKS PASSED!")
 
 
 if __name__ == "__main__":

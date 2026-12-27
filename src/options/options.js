@@ -1,6 +1,5 @@
 /**
- * Full-Tab Options & Info Page Controller.
- * Syncs with chrome.storage.sync and displays live Patreon tab telemetry.
+ * Patreon-themed Full-Tab Settings & Info Page Controller.
  * Built strictly with DOM APIs (zero innerHTML) for XSS safety.
  */
 (function () {
@@ -12,6 +11,7 @@
   const {
     STORAGE_KEY,
     MODES,
+    SWITCH_STYLES,
     DEFAULT_SETTINGS,
     MSG,
     sanitizeSettings,
@@ -30,20 +30,16 @@
     modeLock: document.getElementById('mode-lock'),
     modeAuto: document.getElementById('mode-auto'),
     selectResolution: document.getElementById('select-resolution'),
-    switchSeamless: document.getElementById('switch-seamless'),
-    switchZeroWaste: document.getElementById('switch-zero-waste'),
+    switchSmooth: document.getElementById('switch-smooth'),
     switchInstant: document.getElementById('switch-instant'),
-    toggleStrict: document.getElementById('toggle-strict'),
     toggleOverlay: document.getElementById('toggle-overlay'),
     toggleAutohide: document.getElementById('toggle-autohide'),
-    toggleRemember: document.getElementById('toggle-remember'),
     btnResetDefaults: document.getElementById('btn-reset-defaults'),
     monRes: document.getElementById('mon-res'),
     monEngine: document.getElementById('mon-engine'),
     monUsed: document.getElementById('mon-used'),
     monSaved: document.getElementById('mon-saved'),
     tabList: document.getElementById('tab-list'),
-    btnResync: document.getElementById('btn-resync'),
     btnResetStats: document.getElementById('btn-reset-stats'),
     footerVersion: document.getElementById('footer-version'),
   };
@@ -85,19 +81,15 @@
     }
     dom.selectResolution.disabled = settings.mode === MODES.AUTO;
 
-    dom.switchSeamless.checked = settings.switchStyle === 'seamless';
-    dom.switchZeroWaste.checked = settings.switchStyle === 'zero-waste';
-    dom.switchInstant.checked = settings.switchStyle === 'instant';
+    dom.switchSmooth.checked = settings.switchStyle === SWITCH_STYLES.SMOOTH;
+    dom.switchInstant.checked = settings.switchStyle === SWITCH_STYLES.INSTANT;
 
-    dom.toggleStrict.checked = settings.strictManifestFilter;
     dom.toggleOverlay.checked = settings.showPlayerOverlay;
     dom.toggleAutohide.checked = settings.autoHideOverlay;
-    dom.toggleRemember.checked = settings.rememberPreference;
   }
 
   function renderMonitor(states) {
     const valid = Array.isArray(states) ? states.filter((s) => s && s.state && s.state.activePlayer) : [];
-
     dom.tabList.textContent = '';
 
     if (valid.length === 0) {
@@ -187,14 +179,10 @@
       savePatch({ mode, preferredHeight: h });
     });
 
-    [dom.switchSeamless, dom.switchZeroWaste, dom.switchInstant].forEach((radio) => {
+    [dom.switchSmooth, dom.switchInstant].forEach((radio) => {
       radio.addEventListener('change', () => {
         if (radio.checked) savePatch({ switchStyle: radio.value });
       });
-    });
-
-    dom.toggleStrict.addEventListener('change', () => {
-      savePatch({ strictManifestFilter: dom.toggleStrict.checked });
     });
 
     dom.toggleOverlay.addEventListener('change', () => {
@@ -205,23 +193,9 @@
       savePatch({ autoHideOverlay: dom.toggleAutohide.checked });
     });
 
-    dom.toggleRemember.addEventListener('change', () => {
-      savePatch({ rememberPreference: dom.toggleRemember.checked });
-    });
-
     dom.btnResetDefaults.addEventListener('click', () => {
       savePatch(Object.assign({}, DEFAULT_SETTINGS));
       showSavedNotice('Defaults restored');
-    });
-
-    dom.btnResync.addEventListener('click', async () => {
-      try {
-        await chrome.runtime.sendMessage({
-          type: MSG.BROADCAST_COMMAND,
-          command: { action: 'RELOAD_STREAM' },
-        });
-        showSavedNotice('Re-synced');
-      } catch (_) {}
     });
 
     dom.btnResetStats.addEventListener('click', async () => {

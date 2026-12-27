@@ -18,22 +18,19 @@
   });
 
   const SWITCH_STYLES = Object.freeze({
-    SEAMLESS: 'seamless',     // hls.nextLevel: switches on next fragment boundary, smooth playback
-    ZERO_WASTE: 'zero-waste', // hls.loadLevel: finishes buffered segments first, zero wasted bytes
-    INSTANT: 'instant',       // hls.currentLevel: flushes forward buffer for immediate visual switch
+    SMOOTH: 'smooth',   // hls.nextLevel: switches on next segment boundary, zero stutter
+    INSTANT: 'instant', // hls.currentLevel: flushes forward buffer for immediate switch
   });
 
   const QUALITY_PRESETS = Object.freeze([2160, 1440, 1080, 720, 540, 480, 360, 270]);
 
   const DEFAULT_SETTINGS = Object.freeze({
     mode: MODES.CAP,
-    preferredHeight: 480,        // Target resolution in pixels (e.g. 480 -> 480p); 0 = Auto
-    switchStyle: SWITCH_STYLES.SEAMLESS,
-    strictManifestFilter: false, // Network-level .m3u8 filtering (optional fallback)
-    showPlayerOverlay: true,     // In-player quality button on Patreon videos
-    autoHideOverlay: true,       // Fade player button when cursor leaves player
-    rememberPreference: true,    // Persist changes globally across Patreon posts
-    enabled: true,               // Master extension toggle
+    preferredHeight: 480,      // Target resolution in pixels (e.g. 480 -> 480p); 0 = Auto
+    switchStyle: SWITCH_STYLES.SMOOTH,
+    showPlayerOverlay: true,   // In-player quality button on Patreon videos
+    autoHideOverlay: true,     // Fade player button when cursor leaves player
+    enabled: true,             // Master extension toggle
   });
 
   const MSG = Object.freeze({
@@ -41,12 +38,12 @@
     REQUEST_SETTINGS: 'PQC_REQUEST_SETTINGS',
     SETTINGS_UPDATE: 'PQC_SETTINGS_UPDATE',
     TELEMETRY_UPDATE: 'PQC_TELEMETRY_UPDATE',
+    UPDATE_SETTINGS: 'PQC_UPDATE_SETTINGS',
     COMMAND: 'PQC_COMMAND',
 
     // Extension runtime messages (ISOLATED / Popup / Options <-> Background)
     GET_TAB_STATE: 'PQC_GET_TAB_STATE',
     GET_ALL_STATES: 'PQC_GET_ALL_STATES',
-    UPDATE_SETTINGS: 'PQC_UPDATE_SETTINGS',
     SEND_TAB_COMMAND: 'PQC_SEND_TAB_COMMAND',
     BROADCAST_COMMAND: 'PQC_BROADCAST_COMMAND',
     REPORT_STATE: 'PQC_REPORT_STATE',
@@ -58,21 +55,31 @@
   function sanitizeSettings(raw) {
     const input = raw && typeof raw === 'object' ? raw : {};
     const merged = Object.assign({}, DEFAULT_SETTINGS, input);
+
     if (!VALID_MODES.has(merged.mode)) {
       merged.mode = DEFAULT_SETTINGS.mode;
+    }
+
+    // Migrate legacy v1.0/v1.1 'seamless' / 'zero-waste' values cleanly to 'smooth'
+    if (merged.switchStyle === 'seamless' || merged.switchStyle === 'zero-waste') {
+      merged.switchStyle = SWITCH_STYLES.SMOOTH;
     }
     if (!VALID_SWITCH_STYLES.has(merged.switchStyle)) {
       merged.switchStyle = DEFAULT_SETTINGS.switchStyle;
     }
+
     const h = Number(merged.preferredHeight);
     merged.preferredHeight =
       Number.isFinite(h) && h >= 0 && h <= 8640 ? Math.round(h) : DEFAULT_SETTINGS.preferredHeight;
-    merged.strictManifestFilter = Boolean(merged.strictManifestFilter);
-    merged.showPlayerOverlay = Boolean(merged.showPlayerOverlay);
-    merged.autoHideOverlay = Boolean(merged.autoHideOverlay);
-    merged.rememberPreference = Boolean(merged.rememberPreference);
-    merged.enabled = Boolean(merged.enabled);
-    return merged;
+
+    return {
+      mode: merged.mode,
+      preferredHeight: merged.preferredHeight,
+      switchStyle: merged.switchStyle,
+      showPlayerOverlay: Boolean(merged.showPlayerOverlay),
+      autoHideOverlay: Boolean(merged.autoHideOverlay),
+      enabled: Boolean(merged.enabled),
+    };
   }
 
   function formatBitrate(bps) {
@@ -92,16 +99,10 @@
     return (mb / 1024).toFixed(2) + ' GB';
   }
 
-  function formatQualityLabel(height) {
-    if (!height || height <= 0) return 'Auto';
-    return height + 'p';
-  }
-
   function formatEngineLabel(type) {
     if (type === 'hls.js') return 'HLS.js';
     if (type === 'videoRenditions') return 'Mux Renditions';
-    if (type === 'videojs') return 'Video.js';
-    if (type === 'manifest') return 'Manifest Filter';
+    if (type === 'manifest') return 'HLS Stream';
     if (type === 'detecting') return 'Detecting...';
     return 'Idle';
   }
@@ -124,7 +125,6 @@
     sanitizeSettings,
     formatBitrate,
     formatBytes,
-    formatQualityLabel,
     formatEngineLabel,
     formatModeLabel,
   });

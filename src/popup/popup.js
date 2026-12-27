@@ -1,5 +1,5 @@
 /**
- * Minimal Toolbar Popup Controller.
+ * Minimal Patreon-themed Toolbar Popup Controller.
  * Built strictly with DOM APIs (zero innerHTML) for XSS safety.
  */
 (function () {
@@ -116,25 +116,23 @@
         (item.height === 0 && settings.mode === MODES.AUTO) ||
         (item.height > 0 && settings.mode !== MODES.AUTO && settings.preferredHeight === item.height);
 
-      if (isSelected) {
-        btn.classList.add('selected');
-      }
+      if (isSelected) btn.classList.add('selected');
 
       const labelEl = document.createElement('span');
       labelEl.className = 'q-label';
       labelEl.textContent = item.height === 0 ? 'Auto' : item.height + 'p';
+      btn.appendChild(labelEl);
 
-      const subEl = document.createElement('span');
-      subEl.className = 'q-sub';
-      subEl.textContent =
+      const subText =
         item.height === 0
           ? 'ABR'
           : item.tier && item.tier.bandwidth
             ? formatBitrate(item.tier.bandwidth)
             : '';
-
-      btn.appendChild(labelEl);
-      if (subEl.textContent) {
+      if (subText) {
+        const subEl = document.createElement('span');
+        subEl.className = 'q-sub';
+        subEl.textContent = subText;
         btn.appendChild(subEl);
       }
 
@@ -156,15 +154,20 @@
     dom.toggleEnabled.checked = settings.enabled;
 
     const active = tabState && tabState.activePlayer;
+    const embedProvider = tabState && tabState.embedProvider;
 
     if (!isPatreonTab) {
       dom.liveRes.textContent = settings.mode === MODES.AUTO ? 'Auto' : settings.preferredHeight + 'p';
       dom.engineLabel.textContent = 'Standby';
       dom.liveMeta.textContent = 'Applies automatically on patreon.com';
+    } else if (!active && embedProvider) {
+      dom.liveRes.textContent = embedProvider;
+      dom.engineLabel.textContent = 'External embed';
+      dom.liveMeta.textContent = 'Use the embedded ' + embedProvider + ' player quality menu';
     } else if (!active) {
       dom.liveRes.textContent = settings.mode === MODES.AUTO ? 'Auto' : settings.preferredHeight + 'p';
       dom.engineLabel.textContent = 'Ready';
-      dom.liveMeta.textContent = 'Play a native Patreon video to view stream info';
+      dom.liveMeta.textContent = 'Play a Patreon native video to view stream info';
     } else {
       dom.liveRes.textContent =
         active.isSwitching && active.pendingTargetHeight
@@ -182,15 +185,13 @@
     }
 
     dom.modeSegmented.querySelectorAll('.seg-btn').forEach((btn) => {
-      const m = btn.getAttribute('data-mode');
-      btn.classList.toggle('active', m === settings.mode);
+      btn.classList.toggle('active', btn.getAttribute('data-mode') === settings.mode);
     });
 
     renderQualityGrid();
 
     const tel = tabState && tabState.telemetry ? tabState.telemetry : null;
-    const savedBytes = tel ? tel.estimatedSavedBytes || 0 : 0;
-    dom.savedSummary.textContent = 'Saved ' + formatBytes(savedBytes);
+    dom.savedSummary.textContent = 'Saved ' + formatBytes(tel ? tel.estimatedSavedBytes || 0 : 0);
   }
 
   function bindEvents() {

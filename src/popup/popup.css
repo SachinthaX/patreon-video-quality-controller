@@ -1,14 +1,37 @@
 :root {
-  --bg: #141416;
-  --surface: #1d1d20;
-  --surface-hover: #27272b;
-  --border: #2c2c31;
-  --border-strong: #404047;
-  --text: #f4f4f5;
-  --text-muted: #a1a1aa;
-  --text-dim: #71717a;
-  --active-bg: #f4f4f5;
-  --active-text: #141416;
+  --bg: #000000;
+  --surface: #141414;
+  --surface-hover: #222222;
+  --border: #262626;
+  --border-strong: #404040;
+  --text: #ffffff;
+  --text-muted: #a3a3a3;
+  --text-dim: #737373;
+  --pill-bg: #ffffff;
+  --pill-text: #000000;
+  --switch-off: #333333;
+  --switch-on: #ffffff;
+  --switch-knob-off: #a3a3a3;
+  --switch-knob-on: #000000;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #ffffff;
+    --surface: #f5f5f5;
+    --surface-hover: #ebebeb;
+    --border: #e5e5e5;
+    --border-strong: #d4d4d4;
+    --text: #141414;
+    --text-muted: #525252;
+    --text-dim: #737373;
+    --pill-bg: #141414;
+    --pill-text: #ffffff;
+    --switch-off: #d4d4d4;
+    --switch-on: #141414;
+    --switch-knob-off: #ffffff;
+    --switch-knob-on: #ffffff;
+  }
 }
 
 * {
@@ -18,23 +41,23 @@
 }
 
 body {
-  width: 300px;
+  width: 304px;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-  font-size: 12.5px;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13px;
   line-height: 1.4;
 }
 
 .popup {
-  padding: 12px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
 .popup.is-disabled .controls {
-  opacity: 0.45;
+  opacity: 0.42;
   pointer-events: none;
 }
 
@@ -47,9 +70,9 @@ body {
 }
 
 .title {
-  font-size: 13.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .topbar-actions {
@@ -59,10 +82,10 @@ body {
 }
 
 .icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 9999px;
   background: var(--surface);
   color: var(--text-muted);
   display: inline-flex;
@@ -80,12 +103,12 @@ body {
   outline: none;
 }
 
-/* Toggle Switch */
+/* Monochrome Patreon Switch */
 .switch {
   position: relative;
   display: inline-block;
-  width: 36px;
-  height: 20px;
+  width: 38px;
+  height: 22px;
   cursor: pointer;
 }
 
@@ -98,29 +121,30 @@ body {
 .slider {
   position: absolute;
   inset: 0;
-  border-radius: 999px;
-  background: #323238;
+  border-radius: 9999px;
+  background: var(--switch-off);
   transition: background 0.15s ease;
 }
 
 .slider::before {
   content: "";
   position: absolute;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   left: 3px;
   top: 3px;
   border-radius: 50%;
-  background: #ffffff;
-  transition: transform 0.15s ease;
+  background: var(--switch-knob-off);
+  transition: transform 0.15s ease, background 0.15s ease;
 }
 
 .switch input:checked + .slider {
-  background: #22c55e;
+  background: var(--switch-on);
 }
 
 .switch input:checked + .slider::before {
   transform: translateX(16px);
+  background: var(--switch-knob-on);
 }
 
 .switch input:focus-visible + .slider {
@@ -128,11 +152,11 @@ body {
   outline-offset: 2px;
 }
 
-/* Status Bar */
+/* Status Card */
 .status-bar {
-  padding: 9px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--surface);
   display: flex;
   flex-direction: column;
@@ -147,18 +171,20 @@ body {
 }
 
 .status-res {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
 .status-engine {
   font-size: 11px;
+  font-weight: 500;
   color: var(--text-muted);
 }
 
 .status-sub {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -186,34 +212,34 @@ body {
 }
 
 .group-label {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-muted);
 }
 
 .group-meta {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-dim);
 }
 
-/* Segmented Mode Control */
+/* Pill Segmented Mode Control */
 .segmented {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 3px;
   padding: 3px;
-  border-radius: 7px;
+  border-radius: 9999px;
   background: var(--surface);
   border: 1px solid var(--border);
 }
 
 .seg-btn {
   border: 0;
-  border-radius: 5px;
+  border-radius: 9999px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
   padding: 6px 4px;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
@@ -227,16 +253,15 @@ body {
 }
 
 .seg-btn.active {
-  background: var(--active-bg);
-  color: var(--active-text);
-  font-weight: 600;
+  background: var(--pill-bg);
+  color: var(--pill-text);
 }
 
 /* Quality Grid */
 .quality-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 5px;
+  gap: 6px;
 }
 
 .q-btn {
@@ -246,7 +271,7 @@ body {
   justify-content: center;
   gap: 1px;
   padding: 7px 4px;
-  border-radius: 6px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -262,9 +287,9 @@ body {
 }
 
 .q-btn.selected {
-  background: var(--active-bg);
-  border-color: var(--active-bg);
-  color: var(--active-text);
+  background: var(--pill-bg);
+  border-color: var(--pill-bg);
+  color: var(--pill-text);
 }
 
 .q-label {
@@ -280,7 +305,8 @@ body {
 }
 
 .q-btn.selected .q-sub {
-  color: #52525b;
+  opacity: 0.72;
+  color: var(--pill-text);
 }
 
 /* Footer */
@@ -294,7 +320,7 @@ body {
 }
 
 .saved-text {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -302,14 +328,14 @@ body {
 .options-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
+  gap: 6px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 9999px;
   background: var(--surface);
   color: var(--text);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
 }

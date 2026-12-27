@@ -1,0 +1,32 @@
+name: Verify & Package Extension
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run extension verification checks
+        run: python tests/verify_extension.py
+
+      - name: Build release zip
+        run: python scripts/package_release.py
+
+      - name: Upload extension zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: patreon-video-quality-controller
+          path: dist/*.zip

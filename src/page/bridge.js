@@ -1,7 +1,7 @@
 /**
  * ISOLATED-world content script bridge.
  * Syncs chrome.storage.sync <-> localStorage cache <-> MAIN world engine & background service worker.
- * Enforces strict same-origin postMessage verification.
+ * Enforces strict same-origin postMessage validation.
  */
 (function () {
   'use strict';
@@ -19,9 +19,7 @@
   function mirrorToLocalCache(settings) {
     try {
       window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(settings));
-    } catch (_) {
-      // Ignore restricted storage contexts
-    }
+    } catch (_) {}
   }
 
   function postToMain(type, payload) {
@@ -48,7 +46,6 @@
     postToMain(MSG.SETTINGS_UPDATE, currentSettings);
   }
 
-  // Listen for strictly validated same-origin messages from MAIN world
   window.addEventListener('message', (event) => {
     if (
       event.source !== window ||
@@ -71,17 +68,7 @@
       const next = sanitizeSettings(Object.assign({}, currentSettings, payload));
       currentSettings = next;
       mirrorToLocalCache(next);
-      if (
-        next.rememberPreference ||
-        payload.rememberPreference !== undefined ||
-        payload.enabled !== undefined ||
-        payload.showPlayerOverlay !== undefined ||
-        payload.autoHideOverlay !== undefined ||
-        payload.strictManifestFilter !== undefined ||
-        payload.switchStyle !== undefined
-      ) {
-        chrome.storage.sync.set({ [STORAGE_KEY]: next }).catch(() => {});
-      }
+      chrome.storage.sync.set({ [STORAGE_KEY]: next }).catch(() => {});
       return;
     }
 
@@ -99,7 +86,6 @@
     }
   });
 
-  // React to settings updated via popup, options page, or another tab
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync' || !changes[STORAGE_KEY]) return;
     currentSettings = sanitizeSettings(changes[STORAGE_KEY].newValue);
@@ -107,7 +93,6 @@
     postToMain(MSG.SETTINGS_UPDATE, currentSettings);
   });
 
-  // React to direct commands from popup or background service worker
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!sender || sender.id !== chrome.runtime.id || !message || typeof message.type !== 'string') {
       return false;
