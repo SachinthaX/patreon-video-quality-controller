@@ -14,29 +14,25 @@
     DEFAULT_SETTINGS,
     MSG,
     sanitizeSettings,
-    formatBitrate,
-    formatBytes,
-    formatEngineLabel,
+    resolveDisplayQuality,
   } = shared;
 
-  const DEFAULT_GRID_HEIGHTS = [1080, 720, 480, 360, 270];
+  const DEFAULT_GRID_HEIGHTS = [1080, 720, 480, 270];
 
   const dom = {
     app: document.getElementById('app'),
     toggleEnabled: document.getElementById('toggle-enabled'),
-    btnOpenOptionsIcon: document.getElementById('btn-open-options-icon'),
     btnOpenOptions: document.getElementById('btn-open-options'),
     liveRes: document.getElementById('live-res'),
-    engineLabel: document.getElementById('engine-label'),
+    liveState: document.getElementById('live-state'),
     liveMeta: document.getElementById('live-meta'),
-    modeSegmented: document.getElementById('mode-segmented'),
     tiersHint: document.getElementById('tiers-hint'),
     qualityGrid: document.getElementById('quality-grid'),
-    savedSummary: document.getElementById('saved-summary'),
   };
 
   let currentTabId = null;
   let isPatreonTab = false;
+  let hasLoadedTabState = false;
   let settings = sanitizeSettings(DEFAULT_SETTINGS);
   let tabState = null;
 
@@ -76,19 +72,17 @@
         const direct = await chrome.tabs.sendMessage(currentTabId, { type: MSG.GET_TAB_STATE });
         if (direct && direct.state) {
           tabState = direct.state;
-          render();
         }
       } catch (_) {}
     }
+
+    hasLoadedTabState = true;
+    render();
   }
 
   function renderQualityGrid() {
     const active = tabState && tabState.activePlayer;
     const detectedTiers = active && Array.isArray(active.tiers) ? active.tiers : [];
-    const tierByHeight = new Map();
-    for (const t of detectedTiers) {
-      tierByHeight.set(t.height, t);
-    }
 
     let heights;
     if (detectedTiers.length > 0) {
@@ -99,54 +93,62 @@
       dom.tiersHint.textContent = 'Default presets';
     }
 
-    const items = heights.slice(0, 7).map((h) => ({
-      height: h,
-      tier: tierByHeight.get(h) || null,
-    }));
-    items.push({ height: 0, tier: null });
+    const visibleHeights = heights.slice(0, 8);
+    const cols =
+      visibleHeights.length <= 2
+        ? Math.max(visibleHeights.length, 1)
+        : visibleHeights.length === 3 || visibleHeights.length === 6
+          ? 3
+          : visibleHeights.length === 5
+            ? 5
+            : 4;
+    dom.qualityGrid.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+
+    const selectedHeight =
+      settings.mode === MODES.AUTO ? 0 : (active && active.resolvedTarget) || settings.preferredHeight;
 
     dom.qualityGrid.textContent = '';
 
-    for (const item of items) {
+    for (const height of visibleHeights) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'q-btn';
 
-      const isSelected =
-        (item.height === 0 && settings.mode === MODES.AUTO) ||
-        (item.height > 0 && settings.mode !== MODES.AUTO && settings.preferredHeight === item.height);
-
+      const isSelected = settings.mode !== MODES.AUTO && selectedHeight === height;
       if (isSelected) btn.classList.add('selected');
 
       const labelEl = document.createElement('span');
       labelEl.className = 'q-label';
-      labelEl.textContent = item.height === 0 ? 'Auto' : item.height + 'p';
+      labelEl.textContent = height + 'p';
       btn.appendChild(labelEl);
 
-      const subText =
-        item.height === 0
-          ? 'ABR'
-          : item.tier && item.tier.bandwidth
-            ? formatBitrate(item.tier.bandwidth)
-            : '';
-      if (subText) {
-        const subEl = document.createElement('span');
-        subEl.className = 'q-sub';
-        subEl.textContent = subText;
-        btn.appendChild(subEl);
-      }
-
       btn.addEventListener('click', () => {
-        if (item.height === 0) {
-          saveSettingsPatch({ mode: MODES.AUTO, preferredHeight: 0, enabled: true });
-        } else {
-          const nextMode = settings.mode === MODES.AUTO ? MODES.LOCK : settings.mode;
-          saveSettingsPatch({ mode: nextMode, preferredHeight: item.height, enabled: true });
-        }
+        const nextMode = settings.allowLowerQuality ? MODES.CAP : MODES.LOCK;
+        saveSettingsPatch({ mode: nextMode, preferredHeight: height, enabled: true });
       });
 
       dom.qualityGrid.appendChild(btn);
     }
+
+    const autoBtn = document.createElement('button');
+    autoBtn.type = 'button';
+    autoBtn.className = settings.mode === MODES.AUTO ? 'q-btn q-btn-auto selected' : 'q-btn q-btn-auto';
+
+    const autoLabel = document.createElement('span');
+    autoLabel.className = 'q-label';
+    autoLabel.textContent = 'Auto';
+    autoBtn.appendChild(autoLabel);
+
+    const autoSub = document.createElement('span');
+    autoSub.className = 'q-sub';
+    autoSub.textContent = 'Adaptive';
+    autoBtn.appendChild(autoSub);
+
+    autoBtn.addEventListener('click', () => {
+      saveSettingsPatch({ mode: MODES.AUTO, preferredHeight: 0, enabled: true });
+    });
+
+    dom.qualityGrid.appendChild(autoBtn);
   }
 
   function render() {
@@ -156,58 +158,50 @@
     const active = tabState && tabState.activePlayer;
     const embedProvider = tabState && tabState.embedProvider;
 
-    if (!isPatreonTab) {
-      dom.liveRes.textContent = settings.mode === MODES.AUTO ? 'Auto' : settings.preferredHeight + 'p';
-      dom.engineLabel.textContent = 'Standby';
+    if (!settings.enabled) {
+      dom.liveRes.textContent = active && active.playingHeight > 0 ? active.playingHeight + 'p' : 'Off';
+      dom.liveState.textContent = 'Off';
+      dom.liveMeta.textContent = 'Extension paused - using default Patreon quality';
+    } else if (!isPatreonTab) {
+      const display = resolveDisplayQuality(null, settings);
+      dom.liveRes.textContent = display.label;
+      dom.liveState.textContent = 'Standby';
       dom.liveMeta.textContent = 'Applies automatically on patreon.com';
+    } else if (!hasLoadedTabState && !active) {
+      dom.liveRes.textContent = '-';
+      dom.liveState.textContent = 'Syncing...';
+      dom.liveMeta.textContent = 'Checking active Patreon player';
     } else if (!active && embedProvider) {
       dom.liveRes.textContent = embedProvider;
-      dom.engineLabel.textContent = 'External embed';
+      dom.liveState.textContent = 'External embed';
       dom.liveMeta.textContent = 'Use the embedded ' + embedProvider + ' player quality menu';
     } else if (!active) {
-      dom.liveRes.textContent = settings.mode === MODES.AUTO ? 'Auto' : settings.preferredHeight + 'p';
-      dom.engineLabel.textContent = 'Ready';
-      dom.liveMeta.textContent = 'Play a Patreon native video to view stream info';
+      const display = resolveDisplayQuality(null, settings);
+      dom.liveRes.textContent = display.label;
+      dom.liveState.textContent = 'Ready';
+      dom.liveMeta.textContent = 'Play a Patreon video to switch quality';
     } else {
-      dom.liveRes.textContent =
-        active.isSwitching && active.pendingTargetHeight
-          ? active.pendingTargetHeight + 'p...'
-          : active.playingHeight > 0
-            ? active.playingHeight + 'p'
-            : 'Loading...';
-      dom.engineLabel.textContent = formatEngineLabel(active.engineType);
+      const display = resolveDisplayQuality(active, settings);
+      dom.liveRes.textContent = display.label;
+      dom.liveState.textContent = display.isSwitching ? 'Switching' : active.isPlaying ? 'Playing' : 'Ready';
 
-      const parts = [];
-      if (active.videoWidth && active.videoHeight) parts.push(active.videoWidth + 'x' + active.videoHeight);
-      if (active.activeBitrate) parts.push(formatBitrate(active.activeBitrate));
-      if (active.savingsPercent > 0) parts.push('-' + active.savingsPercent + '% bitrate');
-      dom.liveMeta.textContent = parts.join(' - ') || 'Stream detected';
+      if (display.isSwitching && display.pendingHeight) {
+        dom.liveMeta.textContent = 'Switching to ' + display.pendingHeight + 'p';
+      } else if (active.videoWidth && active.videoHeight) {
+        dom.liveMeta.textContent = active.videoWidth + 'x' + active.videoHeight;
+      } else {
+        dom.liveMeta.textContent = 'Patreon video detected';
+      }
     }
 
-    dom.modeSegmented.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-mode') === settings.mode);
-    });
-
     renderQualityGrid();
-
-    const tel = tabState && tabState.telemetry ? tabState.telemetry : null;
-    dom.savedSummary.textContent = 'Saved ' + formatBytes(tel ? tel.estimatedSavedBytes || 0 : 0);
   }
 
   function bindEvents() {
-    dom.btnOpenOptionsIcon.addEventListener('click', openOptionsTab);
     dom.btnOpenOptions.addEventListener('click', openOptionsTab);
 
     dom.toggleEnabled.addEventListener('change', () => {
       saveSettingsPatch({ enabled: dom.toggleEnabled.checked });
-    });
-
-    dom.modeSegmented.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const mode = btn.getAttribute('data-mode');
-        const nextHeight = mode === MODES.AUTO ? 0 : settings.preferredHeight > 0 ? settings.preferredHeight : 480;
-        saveSettingsPatch({ mode, preferredHeight: nextHeight, enabled: true });
-      });
     });
   }
 
@@ -230,6 +224,22 @@
 
     render();
     await refreshTabState();
+
+    // Instant real-time updates whenever the active Patreon tab reports a quality change
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'session' && typeof currentTabId === 'number') {
+        const key = 'tab_' + currentTabId;
+        if (changes[key] && changes[key].newValue) {
+          tabState = changes[key].newValue;
+          hasLoadedTabState = true;
+          render();
+        }
+      } else if (area === 'sync' && changes[STORAGE_KEY]) {
+        settings = sanitizeSettings(changes[STORAGE_KEY].newValue);
+        render();
+      }
+    });
+
     setInterval(refreshTabState, 1500);
   }
 

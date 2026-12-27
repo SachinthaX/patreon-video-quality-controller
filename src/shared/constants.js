@@ -27,6 +27,7 @@
   const DEFAULT_SETTINGS = Object.freeze({
     mode: MODES.CAP,
     preferredHeight: 480,      // Target resolution in pixels (e.g. 480 -> 480p); 0 = Auto
+    allowLowerQuality: true,   // When a resolution is selected: true = Max Cap, false = Strict Lock
     switchStyle: SWITCH_STYLES.SMOOTH,
     showPlayerOverlay: true,   // In-player quality button on Patreon videos
     autoHideOverlay: true,     // Fade player button when cursor leaves player
@@ -37,15 +38,12 @@
     // Window bridge messages (MAIN <-> ISOLATED)
     REQUEST_SETTINGS: 'PQC_REQUEST_SETTINGS',
     SETTINGS_UPDATE: 'PQC_SETTINGS_UPDATE',
-    TELEMETRY_UPDATE: 'PQC_TELEMETRY_UPDATE',
+    STATE_UPDATE: 'PQC_STATE_UPDATE',
     UPDATE_SETTINGS: 'PQC_UPDATE_SETTINGS',
-    COMMAND: 'PQC_COMMAND',
+    PING_STATE: 'PQC_PING_STATE',
 
-    // Extension runtime messages (ISOLATED / Popup / Options <-> Background)
+    // Extension runtime messages (ISOLATED / Popup <-> Background)
     GET_TAB_STATE: 'PQC_GET_TAB_STATE',
-    GET_ALL_STATES: 'PQC_GET_ALL_STATES',
-    SEND_TAB_COMMAND: 'PQC_SEND_TAB_COMMAND',
-    BROADCAST_COMMAND: 'PQC_BROADCAST_COMMAND',
     REPORT_STATE: 'PQC_REPORT_STATE',
   });
 
@@ -60,6 +58,16 @@
       merged.mode = DEFAULT_SETTINGS.mode;
     }
 
+    // Infer allowLowerQuality cleanly for legacy stored settings without this key
+    const allowLowerQuality =
+      typeof input.allowLowerQuality === 'boolean'
+        ? input.allowLowerQuality
+        : input.mode === MODES.LOCK
+          ? false
+          : input.mode === MODES.CAP
+            ? true
+            : DEFAULT_SETTINGS.allowLowerQuality;
+
     // Migrate legacy v1.0/v1.1 'seamless' / 'zero-waste' values cleanly to 'smooth'
     if (merged.switchStyle === 'seamless' || merged.switchStyle === 'zero-waste') {
       merged.switchStyle = SWITCH_STYLES.SMOOTH;
@@ -72,9 +80,17 @@
     merged.preferredHeight =
       Number.isFinite(h) && h >= 0 && h <= 8640 ? Math.round(h) : DEFAULT_SETTINGS.preferredHeight;
 
+    if (merged.mode === MODES.AUTO || merged.preferredHeight === 0) {
+      merged.mode = MODES.AUTO;
+      merged.preferredHeight = 0;
+    } else {
+      merged.mode = allowLowerQuality ? MODES.CAP : MODES.LOCK;
+    }
+
     return {
       mode: merged.mode,
       preferredHeight: merged.preferredHeight,
+      allowLowerQuality,
       switchStyle: merged.switchStyle,
       showPlayerOverlay: Boolean(merged.showPlayerOverlay),
       autoHideOverlay: Boolean(merged.autoHideOverlay),
@@ -82,35 +98,36 @@
     };
   }
 
-  function formatBitrate(bps) {
-    if (!bps || !Number.isFinite(bps) || bps <= 0) return '';
-    if (bps >= 1000000) {
-      return (bps / 1000000).toFixed(1) + ' Mbps';
+  /**
+   * Canonical display quality shared across the in-player pill and popup.
+   * Always returns the single active quality so both surfaces display the exact same value.
+   */
+  function resolveDisplayQuality(playerSnapshot, settings) {
+    if (playerSnapshot && playerSnapshot.playingHeight > 0) {
+      return {
+        height: playerSnapshot.playingHeight,
+        label: playerSnapshot.playingHeight + 'p',
+        isSwitching: Boolean(
+          playerSnapshot.isSwitching &&
+            playerSnapshot.pendingTargetHeight > 0 &&
+            playerSnapshot.pendingTargetHeight !== playerSnapshot.playingHeight
+        ),
+        pendingHeight: playerSnapshot.pendingTargetHeight || 0,
+      };
     }
-    return Math.round(bps / 1000) + ' Kbps';
-  }
 
-  function formatBytes(bytes) {
-    if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '0 MB';
-    const kb = bytes / 1024;
-    if (kb < 1024) return Math.round(kb) + ' KB';
-    const mb = kb / 1024;
-    if (mb < 1024) return (mb >= 100 ? Math.round(mb) : mb.toFixed(1)) + ' MB';
-    return (mb / 1024).toFixed(2) + ' GB';
-  }
+    const fallbackHeight =
+      (playerSnapshot && playerSnapshot.resolvedTarget > 0 && playerSnapshot.resolvedTarget) ||
+      (settings && settings.enabled !== false && settings.mode !== MODES.AUTO && settings.preferredHeight > 0
+        ? settings.preferredHeight
+        : 0);
 
-  function formatEngineLabel(type) {
-    if (type === 'hls.js') return 'HLS.js';
-    if (type === 'videoRenditions') return 'Mux Renditions';
-    if (type === 'manifest') return 'HLS Stream';
-    if (type === 'detecting') return 'Detecting...';
-    return 'Idle';
-  }
-
-  function formatModeLabel(mode) {
-    if (mode === MODES.LOCK) return 'Hard Lock';
-    if (mode === MODES.CAP) return 'Max Cap';
-    return 'Auto';
+    return {
+      height: fallbackHeight,
+      label: fallbackHeight > 0 ? fallbackHeight + 'p' : 'Auto',
+      isSwitching: false,
+      pendingHeight: 0,
+    };
   }
 
   const api = Object.freeze({
@@ -123,10 +140,7 @@
     DEFAULT_SETTINGS,
     MSG,
     sanitizeSettings,
-    formatBitrate,
-    formatBytes,
-    formatEngineLabel,
-    formatModeLabel,
+    resolveDisplayQuality,
   });
 
   Object.defineProperty(root, '__PQC_SHARED__', {

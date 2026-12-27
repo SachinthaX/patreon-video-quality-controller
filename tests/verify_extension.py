@@ -223,7 +223,7 @@ def check_text_hygiene():
     text_exts = {".js", ".html", ".css", ".json", ".md", ".py", ".txt", ".yml", ".yaml", ""}
     dash_violations = []
     leak_violations = []
-    leak_pattern = re.compile(r"([A-Z]:\\Users\\|eyJhbGciOi|F:\\\\?nipun)", re.IGNORECASE)
+    leak_pattern = re.compile(r"([A-Z]:\\Users\\|/Users/|/home/|eyJhbGciOi)", re.IGNORECASE)
 
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = [d for d in dirnames if d not in (".git", "__pycache__", "node_modules", "dist")]
@@ -311,9 +311,13 @@ def verify_extension():
 
     worlds = {cs.get("world") for cs in manifest["content_scripts"]}
     assert worlds == {"MAIN", "ISOLATED"}, f"Expected MAIN and ISOLATED worlds, got {worlds}"
+    seen_cs_files = set()
     for cs in manifest["content_scripts"]:
         assert cs.get("run_at") == "document_start", "Content scripts must run at document_start"
-    print("   OK: MAIN + ISOLATED worlds configured at document_start")
+        for js_path in cs.get("js", []):
+            assert js_path not in seen_cs_files, f"Duplicate content_script file across worlds (Chrome deduplicates): {js_path}"
+            seen_cs_files.add(js_path)
+    print("   OK: MAIN + ISOLATED worlds configured at document_start (zero duplicated script paths)")
 
     print("3. Checking JS delimiter balance, security patterns & DOM bindings...")
     js_files = [

@@ -12,7 +12,7 @@
       <div class="header-inner">
         <div>
           <h1 class="page-title">Patreon Video Quality</h1>
-          <p class="page-subtitle">Playback defaults, live session telemetry, and guide</p>
+          <p class="page-subtitle">Default playback quality and player controls</p>
         </div>
         <div class="header-right">
           <span class="save-status" id="save-status" aria-live="polite"></span>
@@ -25,58 +25,24 @@
           </label>
         </div>
       </div>
-      <nav class="subnav" aria-label="Settings sections">
-        <a href="#section-quality">Quality</a>
-        <a href="#section-switching">Switching</a>
-        <a href="#section-interface">Player</a>
-        <a href="#section-monitor">Live Monitor</a>
-        <a href="#section-guide">Guide &amp; Privacy</a>
-      </nav>
     </header>
 
     <main class="content" id="main-content">
-      <!-- Quality & Mode -->
+      <!-- Quality -->
       <section class="section" id="section-quality">
         <div class="section-head">
-          <h2>Quality &amp; Mode</h2>
+          <h2>Quality</h2>
           <p>Your selection applies automatically across all Patreon native videos.</p>
         </div>
 
         <div class="panel">
-          <div class="radio-group" role="radiogroup" aria-label="Quality mode">
-            <label class="radio-row">
-              <input type="radio" name="mode" value="cap" id="mode-cap">
-              <div class="radio-copy">
-                <span class="row-title">Max Cap (Data Saver)</span>
-                <span class="row-desc">Sets an upper resolution limit. Playback never exceeds your chosen quality, while still stepping down smoothly if your connection slows down.</span>
-              </div>
-            </label>
-
-            <label class="radio-row">
-              <input type="radio" name="mode" value="lock" id="mode-lock">
-              <div class="radio-copy">
-                <span class="row-title">Hard Lock</span>
-                <span class="row-desc">Strictly pins playback to your chosen resolution (or nearest available). Prevents automatic upscaling and unwanted drops in quality.</span>
-              </div>
-            </label>
-
-            <label class="radio-row">
-              <input type="radio" name="mode" value="auto" id="mode-auto">
-              <div class="radio-copy">
-                <span class="row-title">Auto</span>
-                <span class="row-desc">Standard adaptive bitrate streaming without caps or locks.</span>
-              </div>
-            </label>
-          </div>
-
-          <div class="divider"></div>
-
           <div class="setting-row">
             <div class="row-copy">
-              <label class="row-title" for="select-resolution">Target Resolution</label>
-              <span class="row-desc">Used as your ceiling in Max Cap mode or pinned quality in Hard Lock mode.</span>
+              <label class="row-title" for="select-resolution">Default Quality</label>
+              <span class="row-desc">Choose a resolution to apply on all Patreon videos, or Auto for standard adaptive streaming.</span>
             </div>
             <select class="select-input" id="select-resolution">
+              <option value="0">Auto (Adaptive)</option>
               <option value="2160">2160p (4K)</option>
               <option value="1440">1440p</option>
               <option value="1080">1080p</option>
@@ -87,6 +53,19 @@
               <option value="270">270p</option>
             </select>
           </div>
+
+          <div class="divider"></div>
+
+          <label class="setting-row clickable">
+            <div class="row-copy">
+              <span class="row-title">Allow lower quality on slow connections</span>
+              <span class="row-desc">When a resolution is selected, step down automatically if your connection slows down instead of buffering. Turn off to strictly lock the selected resolution.</span>
+            </div>
+            <span class="switch">
+              <input type="checkbox" id="toggle-allow-lower">
+              <span class="slider"></span>
+            </span>
+          </label>
         </div>
       </section>
 
@@ -142,7 +121,7 @@
           <label class="setting-row clickable">
             <div class="row-copy">
               <span class="row-title">Auto-Hide Player Button</span>
-              <span class="row-desc">Fades the button out when your cursor leaves the video during playback.</span>
+              <span class="row-desc">Matches Patreon's native control-bar fade during playback.</span>
             </div>
             <span class="switch">
               <input type="checkbox" id="toggle-autohide">
@@ -168,96 +147,21 @@
           <div class="setting-row">
             <div class="row-copy">
               <span class="row-title">Reset Settings</span>
-              <span class="row-desc">Restore recommended defaults (Max Cap 480p, Smooth switching).</span>
+              <span class="row-desc">Restore recommended defaults (480p, Smooth switching).</span>
             </div>
             <button type="button" class="pill-btn" id="btn-reset-defaults">Reset to Defaults</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Live Monitor -->
-      <section class="section" id="section-monitor">
-        <div class="section-head">
-          <h2>Live Session Monitor</h2>
-          <p>Real-time telemetry from your open Patreon video tabs.</p>
-        </div>
-
-        <div class="panel">
-          <div class="metrics-grid">
-            <div class="metric">
-              <span class="metric-label">Playing Quality</span>
-              <span class="metric-value" id="mon-res">-</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">Engine</span>
-              <span class="metric-value" id="mon-engine">Idle</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">Video Data</span>
-              <span class="metric-value" id="mon-used">0 MB</span>
-            </div>
-            <div class="metric">
-              <span class="metric-label">Est. Saved</span>
-              <span class="metric-value" id="mon-saved">0 MB</span>
-            </div>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="tab-list" id="tab-list">
-            <p class="empty-state">No active Patreon video tabs detected. Open a Patreon native video to see live telemetry here.</p>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="monitor-actions">
-            <button type="button" class="pill-btn" id="btn-reset-stats">Reset Session Counters</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Guide & Privacy -->
-      <section class="section" id="section-guide">
-        <div class="section-head">
-          <h2>How It Works &amp; Privacy</h2>
-          <p>How real data reduction works and how to verify it yourself.</p>
-        </div>
-
-        <div class="panel">
-          <div class="guide-block">
-            <h3>Real bandwidth reduction</h3>
-            <p>Patreon native videos stream via Mux HLS (.m3u8) with separate server-side renditions (such as 270p, 480p, 720p, and 1080p). This extension controls Patreon's underlying HLS.js engine directly and reorders startup variants so Chrome downloads genuinely smaller video segments instead of streaming 1080p and downscaling visually.</p>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="guide-block">
-            <h3>Verify data savings in Chrome DevTools</h3>
-            <ol class="steps-list">
-              <li>Open a Patreon native video and press <kbd>F12</kbd> to open DevTools.</li>
-              <li>Open the <strong>Network</strong> tab and filter by <code>mux</code> or <code>chunk</code>.</li>
-              <li>Play for 30 seconds at <strong>1080p</strong> and check total transferred MB.</li>
-              <li>Switch to <strong>480p</strong> or <strong>270p</strong> and watch incoming segment sizes drop proportionally (typically 65%-80% less data).</li>
-            </ol>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="guide-block">
-            <h3>Scope &amp; Privacy</h3>
-            <ul class="bullet-list">
-              <li><strong>Supported videos:</strong> Targets Patreon native videos (Mux/HLS). Embedded YouTube or Vimeo videos use those platforms' own built-in quality menus.</li>
-              <li><strong>100% local:</strong> Zero tracking, zero analytics, and no external servers. Settings stay in Chrome sync storage.</li>
-              <li><strong>Minimal permissions:</strong> Only accesses <code>patreon.com</code> and Chrome storage.</li>
-            </ul>
           </div>
         </div>
       </section>
     </main>
 
     <footer class="page-footer">
-      <span id="footer-version">Patreon Video Quality Controller</span>
-      <a href="https://github.com/SachinthaX/patreon-video-quality-controller" target="_blank" rel="noopener noreferrer">Share via GitHub</a>
+      <div class="footer-left">
+        <span id="footer-version">Patreon Video Quality Controller</span>
+        <span class="footer-sep" aria-hidden="true">-</span>
+        <span>Developed by <a href="https://github.com/SachinthaX" target="_blank" rel="noopener noreferrer">SachinthaX</a></span>
+      </div>
+      <a href="https://github.com/SachinthaX/patreon-video-quality-controller" target="_blank" rel="noopener noreferrer">Repository</a>
     </footer>
   </div>
 

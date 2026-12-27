@@ -10,7 +10,7 @@
   if (!shared || !engine || root.__PQC_UI_LOADED__) return;
   root.__PQC_UI_LOADED__ = true;
 
-  const { MODES, QUALITY_PRESETS, formatBitrate } = shared;
+  const { MODES, QUALITY_PRESETS, resolveDisplayQuality } = shared;
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const OVERLAY_CSS = `
@@ -38,6 +38,10 @@
       align-items: flex-end;
       pointer-events: none;
       transition: opacity 0.18s ease;
+    }
+
+    .pqc-anchor.is-synced {
+      transition: none;
     }
 
     .pqc-anchor.is-hidden {
@@ -107,7 +111,7 @@
       position: absolute;
       right: 0;
       bottom: 38px;
-      width: 216px;
+      width: 168px;
       max-height: min(320px, calc(100vh - 130px));
       display: flex;
       flex-direction: column;
@@ -203,46 +207,6 @@
       color: #ffffff;
       flex-shrink: 0;
     }
-
-    .pqc-bitrate {
-      font-size: 11px;
-      color: #737373;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    .pqc-mode-bar {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 4px;
-      padding: 8px;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-      background: #0a0a0a;
-    }
-
-    .pqc-mode-btn {
-      padding: 5px 4px;
-      border: 0;
-      border-radius: 9999px;
-      background: transparent;
-      color: #a3a3a3;
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.12s ease, color 0.12s ease;
-    }
-
-    .pqc-mode-btn:hover,
-    .pqc-mode-btn:focus-visible {
-      background: rgba(255, 255, 255, 0.1);
-      color: #ffffff;
-      outline: none;
-    }
-
-    .pqc-mode-btn.active {
-      background: #ffffff;
-      color: #000000;
-    }
   `;
 
   function createSvg(className, viewBox, children) {
@@ -251,7 +215,7 @@
     svg.setAttribute('viewBox', viewBox);
     svg.setAttribute('fill', 'none');
     svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-width', '1.8');
     svg.setAttribute('stroke-linecap', 'round');
     svg.setAttribute('stroke-linejoin', 'round');
     svg.setAttribute('aria-hidden', 'true');
@@ -274,13 +238,6 @@
           d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
         },
       },
-    ]);
-  }
-
-  function createLockIcon() {
-    return createSvg('pqc-icon', '0 0 24 24', [
-      { tag: 'rect', attrs: { x: '4', y: '11', width: '16', height: '10', rx: '2' } },
-      { tag: 'path', attrs: { d: 'M8 11V7a4 4 0 0 1 8 0v4' } },
     ]);
   }
 
@@ -337,10 +294,16 @@
       this.session = session;
       this.isOpen = false;
       this.isHovering = false;
+      this.isHoveringAnchor = false;
       this.hideTimer = null;
+      this.syncRafId = null;
+      this.syncUntil = 0;
       this.normalContainer = null;
       this.currentContainer = null;
       this.hoverTarget = null;
+      this.nativeBar = null;
+      this.nativeBarObs = null;
+      this.hostChildObs = null;
       this.destroyed = false;
 
       this.hostEl = document.createElement('div');
@@ -445,11 +408,19 @@
 
       this.onHoverShow = () => {
         this.isHovering = true;
-        this.revealTemporarily();
+        if (this.nativeBar) {
+          this.startNativeFadeSync(420);
+        } else {
+          this.revealTemporarily();
+        }
       };
       this.onHoverLeave = () => {
         this.isHovering = false;
-        this.scheduleAutoHide();
+        if (this.nativeBar) {
+          this.startNativeFadeSync(420);
+        } else {
+          this.scheduleAutoHide();
+        }
       };
 
       this.hoverTarget =
@@ -464,22 +435,152 @@
 
       this.anchorEl.addEventListener('mouseenter', () => {
         this.isHovering = true;
+        this.isHoveringAnchor = true;
         clearTimeout(this.hideTimer);
         this.updateVisibility();
       });
       this.anchorEl.addEventListener('mouseleave', () => {
         this.isHovering = false;
-        this.scheduleAutoHide();
+        this.isHoveringAnchor = false;
+        if (this.nativeBar) {
+          this.startNativeFadeSync(420);
+        } else {
+          this.scheduleAutoHide();
+        }
       });
 
       this.onFullscreen = () => this.syncFullscreenMount();
       document.addEventListener('fullscreenchange', this.onFullscreen);
 
+      this.onNativeBarTransition = () => this.startNativeFadeSync(420);
+      this.attachNativeControlsSync();
       this.scheduleAutoHide();
+    }
+
+    findNativeControlsBar() {
+      const scope = this.session.host || this.normalContainer;
+      if (!scope || !scope.querySelector) return null;
+      try {
+        return scope.querySelector('.controls-container, [class*="controlsContainer"], [class*="controlsLayer"]');
+      } catch (_) {
+        return null;
+      }
+    }
+
+    detachNativeBarListeners() {
+      if (this.nativeBarObs) {
+        this.nativeBarObs.disconnect();
+        this.nativeBarObs = null;
+      }
+      if (this.nativeBar) {
+        this.nativeBar.removeEventListener('transitionrun', this.onNativeBarTransition);
+        this.nativeBar.removeEventListener('transitionstart', this.onNativeBarTransition);
+        this.nativeBar.removeEventListener('transitionend', this.onNativeBarTransition);
+        this.nativeBar.removeEventListener('transitioncancel', this.onNativeBarTransition);
+        this.nativeBar = null;
+      }
+    }
+
+    attachNativeControlsSync() {
+      const host = this.session.host;
+      if (host && !this.hostChildObs) {
+        try {
+          this.hostChildObs = new MutationObserver(() => {
+            if (!this.nativeBar || !this.nativeBar.isConnected) {
+              this.bindCurrentNativeBar();
+            }
+            this.startNativeFadeSync(320);
+          });
+          this.hostChildObs.observe(host, { childList: true, subtree: true });
+        } catch (_) {}
+      }
+      this.bindCurrentNativeBar();
+    }
+
+    bindCurrentNativeBar() {
+      const bar = this.findNativeControlsBar();
+      if (bar === this.nativeBar) return;
+      this.detachNativeBarListeners();
+      if (!bar) return;
+
+      this.nativeBar = bar;
+      bar.addEventListener('transitionrun', this.onNativeBarTransition, { passive: true });
+      bar.addEventListener('transitionstart', this.onNativeBarTransition, { passive: true });
+      bar.addEventListener('transitionend', this.onNativeBarTransition, { passive: true });
+      bar.addEventListener('transitioncancel', this.onNativeBarTransition, { passive: true });
+
+      try {
+        this.nativeBarObs = new MutationObserver(() => {
+          this.startNativeFadeSync(360);
+        });
+        this.nativeBarObs.observe(bar, { attributes: true, attributeFilter: ['class', 'style'] });
+      } catch (_) {}
+
+      this.applyNativeFadeFrame();
+    }
+
+    startNativeFadeSync(durationMs) {
+      if (this.destroyed) return;
+      const now = performance.now();
+      this.syncUntil = Math.max(this.syncUntil, now + (durationMs || 350));
+      if (this.syncRafId !== null) return;
+
+      const tick = () => {
+        this.syncRafId = null;
+        if (this.destroyed) return;
+        this.applyNativeFadeFrame();
+        if (performance.now() < this.syncUntil) {
+          this.syncRafId = requestAnimationFrame(tick);
+        }
+      };
+      this.syncRafId = requestAnimationFrame(tick);
+    }
+
+    applyNativeFadeFrame() {
+      const cfg = engine.getSettings();
+      if (!cfg.autoHideOverlay || this.isOpen || this.isHoveringAnchor) {
+        this.anchorEl.classList.remove('is-synced');
+        this.anchorEl.style.opacity = '';
+        this.anchorEl.classList.add('is-visible');
+        this.anchorEl.classList.remove('is-hidden');
+        return true;
+      }
+
+      if (!this.nativeBar || !this.nativeBar.isConnected) {
+        this.bindCurrentNativeBar();
+      }
+      if (!this.nativeBar) {
+        this.anchorEl.classList.remove('is-synced');
+        this.anchorEl.style.opacity = '';
+        return false;
+      }
+
+      try {
+        const cs = root.getComputedStyle(this.nativeBar);
+        const hiddenByLayout = cs.display === 'none' || cs.visibility === 'hidden';
+        const opacity = hiddenByLayout ? 0 : parseFloat(cs.opacity);
+        const clamped = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
+
+        this.anchorEl.classList.add('is-synced');
+        this.anchorEl.style.opacity = String(clamped);
+        if (clamped < 0.08) {
+          this.anchorEl.classList.remove('is-visible');
+          this.anchorEl.classList.add('is-hidden');
+        } else {
+          this.anchorEl.classList.add('is-visible');
+          this.anchorEl.classList.remove('is-hidden');
+        }
+        return true;
+      } catch (_) {
+        this.anchorEl.classList.remove('is-synced');
+        this.anchorEl.style.opacity = '';
+        return false;
+      }
     }
 
     revealTemporarily() {
       clearTimeout(this.hideTimer);
+      this.anchorEl.style.opacity = '';
       this.anchorEl.classList.add('is-visible');
       this.anchorEl.classList.remove('is-hidden');
       this.scheduleAutoHide();
@@ -487,6 +588,9 @@
 
     scheduleAutoHide() {
       clearTimeout(this.hideTimer);
+      if (this.applyNativeFadeFrame()) {
+        return;
+      }
       const cfg = engine.getSettings();
       if (!cfg.autoHideOverlay || this.isOpen) {
         this.anchorEl.classList.add('is-visible');
@@ -512,6 +616,10 @@
       }
       this.hostEl.style.display = 'block';
 
+      if (this.applyNativeFadeFrame()) {
+        return;
+      }
+
       if (!cfg.autoHideOverlay || this.isOpen || this.isHovering || (this.session.video && this.session.video.paused)) {
         this.anchorEl.classList.add('is-visible');
         this.anchorEl.classList.remove('is-hidden');
@@ -523,7 +631,9 @@
       this.anchorEl.classList.toggle('is-open', this.isOpen);
       this.triggerBtn.setAttribute('aria-expanded', String(this.isOpen));
       if (this.isOpen) {
-        this.revealTemporarily();
+        if (!this.applyNativeFadeFrame()) {
+          this.revealTemporarily();
+        }
         this.render();
       } else {
         this.scheduleAutoHide();
@@ -535,50 +645,34 @@
     }
 
     handleSelectHeight(height) {
-      const snap = this.session.getSnapshot();
       if (height === 0) {
         engine.setPlayerQuality(this.session, MODES.AUTO, 0);
       } else {
-        const nextMode = snap.policyMode === MODES.CAP ? MODES.CAP : MODES.LOCK;
+        const cfg = engine.getSettings();
+        const nextMode = cfg.allowLowerQuality ? MODES.CAP : MODES.LOCK;
         engine.setPlayerQuality(this.session, nextMode, height);
       }
       this.setOpen(false);
     }
 
-    handleSelectMode(mode) {
-      const snap = this.session.getSnapshot();
-      const height = mode === MODES.AUTO ? 0 : snap.preferredHeight || snap.playingHeight || 480;
-      engine.setPlayerQuality(this.session, mode, height);
-      this.render();
-    }
-
     renderTrigger(snap) {
       this.triggerBtn.textContent = '';
+      const display = resolveDisplayQuality(snap, engine.getSettings());
 
-      if (snap.isSwitching) {
+      if (display.isSwitching) {
         const spin = document.createElement('span');
         spin.className = 'pqc-spinner';
         this.triggerBtn.appendChild(spin);
-      } else if (snap.policyMode === MODES.LOCK) {
-        this.triggerBtn.appendChild(createLockIcon());
       } else {
         this.triggerBtn.appendChild(createGearIcon());
       }
 
       const labelSpan = document.createElement('span');
-      if (snap.isSwitching && snap.pendingTargetHeight) {
-        labelSpan.textContent = snap.pendingTargetHeight + 'p...';
-      } else if (snap.playingHeight > 0) {
-        labelSpan.textContent = snap.playingHeight + 'p';
-      } else if (snap.preferredHeight > 0 && snap.policyMode !== MODES.AUTO) {
-        labelSpan.textContent = snap.preferredHeight + 'p';
-      } else {
-        labelSpan.textContent = 'Auto';
-      }
+      labelSpan.textContent = display.label;
       this.triggerBtn.appendChild(labelSpan);
     }
 
-    buildMenuItem(labelText, rightText, isSelected, onClick) {
+    buildMenuItem(labelText, isSelected, onClick) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = isSelected ? 'pqc-item selected' : 'pqc-item';
@@ -597,12 +691,7 @@
       label.textContent = labelText;
       left.appendChild(label);
 
-      const right = document.createElement('span');
-      right.className = 'pqc-bitrate';
-      right.textContent = rightText || '';
-
       btn.appendChild(left);
-      btn.appendChild(right);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         onClick();
@@ -618,14 +707,13 @@
       const title = document.createElement('span');
       title.className = 'pqc-header-title';
       title.textContent = 'Quality';
+      const display = resolveDisplayQuality(snap, engine.getSettings());
       const state = document.createElement('span');
       state.className = 'pqc-header-state';
-      if (snap.isSwitching && snap.pendingTargetHeight) {
-        state.textContent = 'Switching to ' + snap.pendingTargetHeight + 'p';
-      } else if (snap.playingHeight > 0) {
-        state.textContent = snap.playingHeight + 'p';
+      if (display.isSwitching && display.pendingHeight) {
+        state.textContent = display.label + ' -> ' + display.pendingHeight + 'p';
       } else {
-        state.textContent = 'Auto';
+        state.textContent = display.label;
       }
       header.appendChild(title);
       header.appendChild(state);
@@ -637,47 +725,22 @@
       const tiers =
         snap.tiers && snap.tiers.length > 0
           ? snap.tiers
-          : QUALITY_PRESETS.filter((h) => h <= 1080).map((h) => ({ height: h, bandwidth: 0 }));
+          : QUALITY_PRESETS.filter((h) => h <= 1080).map((h) => ({ height: h }));
 
       const selectedHeight = snap.policyMode === MODES.AUTO ? 0 : snap.resolvedTarget || snap.preferredHeight;
 
       for (const tier of tiers) {
         const isSelected = snap.policyMode !== MODES.AUTO && tier.height === selectedHeight;
         list.appendChild(
-          this.buildMenuItem(tier.height + 'p', formatBitrate(tier.bandwidth), isSelected, () =>
-            this.handleSelectHeight(tier.height)
-          )
+          this.buildMenuItem(tier.height + 'p', isSelected, () => this.handleSelectHeight(tier.height))
         );
       }
 
       const autoLabel = snap.playingHeight > 0 ? 'Auto (' + snap.playingHeight + 'p)' : 'Auto';
       list.appendChild(
-        this.buildMenuItem(autoLabel, '', snap.policyMode === MODES.AUTO, () => this.handleSelectHeight(0))
+        this.buildMenuItem(autoLabel, snap.policyMode === MODES.AUTO, () => this.handleSelectHeight(0))
       );
       this.menuEl.appendChild(list);
-
-      const modeBar = document.createElement('div');
-      modeBar.className = 'pqc-mode-bar';
-      modeBar.setAttribute('role', 'group');
-      modeBar.setAttribute('aria-label', 'Quality mode');
-
-      for (const m of [
-        { id: MODES.AUTO, label: 'Auto', title: 'Adaptive quality' },
-        { id: MODES.CAP, label: 'Cap', title: 'Never exceed selected resolution' },
-        { id: MODES.LOCK, label: 'Lock', title: 'Hard-lock selected resolution' },
-      ]) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = snap.policyMode === m.id ? 'pqc-mode-btn active' : 'pqc-mode-btn';
-        btn.textContent = m.label;
-        btn.title = m.title;
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.handleSelectMode(m.id);
-        });
-        modeBar.appendChild(btn);
-      }
-      this.menuEl.appendChild(modeBar);
     }
 
     render() {
@@ -697,6 +760,15 @@
     destroy() {
       this.destroyed = true;
       clearTimeout(this.hideTimer);
+      if (this.syncRafId !== null) {
+        cancelAnimationFrame(this.syncRafId);
+        this.syncRafId = null;
+      }
+      this.detachNativeBarListeners();
+      if (this.hostChildObs) {
+        this.hostChildObs.disconnect();
+        this.hostChildObs = null;
+      }
       document.removeEventListener('click', this.onDocClick, true);
       document.removeEventListener('fullscreenchange', this.onFullscreen);
       if (this.hoverTarget) {

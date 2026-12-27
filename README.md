@@ -1,90 +1,111 @@
 # Patreon Video Quality Controller
 
-A lightweight **Manifest V3** Chrome extension that adds a native-styled **video quality selector**, **hard-lock**, **smooth mid-playback switching**, and **real data-saver controls** to Patreon's desktop web video player.
+A minimal Manifest V3 browser extension that adds a Patreon-native video quality selector with seamless mid-playback switching to Patreon's desktop web video player.
 
-Works on **Chrome**, **Brave**, **Edge**, and **Opera** - zero tracking, zero build step, 100% open source.
-
----
-
-## Quick Install (For Friends - No Git Needed, 30 Seconds)
-
-1. **Download the extension ZIP:**
-   [Download Latest ZIP](https://github.com/SachinthaX/patreon-video-quality-controller/archive/refs/heads/main.zip) *(or grab a packaged `.zip` from the [Releases](https://github.com/SachinthaX/patreon-video-quality-controller/releases) page)*.
-2. **Unzip** the downloaded folder somewhere permanent (for example, `Documents/patreon-video-quality-controller`).
-3. Open Chrome and type **`chrome://extensions`** in the address bar.
-4. Turn on **Developer mode** (toggle in the top-right corner).
-5. Click **Load unpacked** and select the unzipped folder (the folder containing `manifest.json`).
-6. Open any Patreon post with a native video and click the **quality pill** on the player (or press `Shift + Q`).
-
-*(If you use Git: `git clone https://github.com/SachinthaX/patreon-video-quality-controller.git` and load that folder unpacked.)*
-
----
-
-## Why This Exists
-
-Patreon's mobile app lets you choose video resolution, but the desktop web player hides manual quality controls and relies purely on automatic adaptive bitrate (ABR). Under the hood, Patreon native videos stream via **Mux HLS (`.m3u8`)** with separate server-side renditions (such as 270p, 480p, 720p, and 1080p).
-
-This extension controls Patreon's underlying **HLS.js** engine directly so Chrome genuinely downloads smaller video segments instead of streaming 1080p unnecessarily.
-
-**Live test on Patreon (1080p vs 270p over fresh 8-second windows):**
-- `1080p` (`1728x1080`): `18.79 MB` downloaded
-- `270p` (`432x270`): `4.40 MB` downloaded (**76.6% fewer bytes transferred**, switched smoothly mid-playback with zero reload)
+Supports Chrome, Edge, Brave, and Opera (Chromium 111+). Runs 100% locally with zero tracking and no build step.
 
 ---
 
 ## Features
 
-- **Patreon-Native UI (Light & Dark Mode):** Matches Patreon's monochrome pill-and-card aesthetic cleanly across the in-player menu, compact toolbar popup, and full-tab Settings page.
-- **Minimal In-Player Menu (`Shift + Q`):** Switch resolutions directly inside Patreon's video player (including fullscreen) with bitrates and a compact `Auto | Cap | Lock` mode bar.
-- **Three Quality Modes:**
-  - **Max Cap (Data Saver):** Never exceeds your chosen resolution (e.g., `480p`), while still stepping down smoothly if bandwidth drops.
-  - **Hard Lock:** Strictly pins playback to your chosen resolution and blocks automatic upscaling or blurry downgrades.
-  - **Auto:** Standard adaptive streaming.
-- **Smooth Mid-Playback Switching:**
-  - **Smooth (Default):** Switches on the next 2-4s segment boundary (`hls.nextLevel`) with zero stutter or reload.
-  - **Instant:** Flushes forward buffer and snaps immediately (`hls.currentLevel`).
-- **Compact Toolbar Popup + Full-Tab Settings Page:** Keep daily controls minimal in the toolbar popup, and click **All Options & Info** to open the dedicated full-tab page with all settings, live multi-tab data monitor, and verification guide.
-- **Smart Embed Detection:** Clearly detects embedded YouTube and Vimeo iframes on Patreon posts so you know when a post uses an external player's built-in selector.
+- **In-Player Quality Menu:** Injects a clean, Patreon-styled quality selector (`1080p`, `720p`, `480p`, `270p`, `Auto`) directly onto native Patreon video players, synchronized with Patreon's native control-bar fade and supported in fullscreen mode.
+- **Seamless Mid-Playback Switching:**
+  - **Smooth (Default):** Switches cleanly on the next 2-4 second video segment boundary (`hls.nextLevel`) without playback stutter or reloading.
+  - **Instant:** Flushes buffered segments ahead and loads the selected resolution immediately (`hls.currentLevel`).
+- **Adaptive Fallback or Strict Lock:** By default, choosing a resolution caps playback at that quality while still stepping down smoothly on slower connections. Turn off **Allow lower quality on slow connections** in Settings to strictly lock your chosen resolution.
+- **Minimal Popup & Settings Page:** Compact toolbar popup for quick switching and a clean Settings tab (`src/options/options.html`) for default quality, switching style, and player controls. Automatically follows light and dark system themes.
+- **External Embed Detection:** Detects embedded YouTube and Vimeo iframes on Patreon posts and indicates when a video uses an external player's native menu.
 
 ---
 
-## FAQ & Troubleshooting
+## Installation
 
-- **Does this work on YouTube or Vimeo videos embedded inside Patreon?**
-  Creators who embed YouTube or Vimeo iframes use those platforms' own built-in quality menus. This extension specifically targets Patreon's native Mux/HLS video player.
-- **How do I verify it really saves data?**
-  Open a Patreon native video -> press `F12` -> **Network** tab -> filter `mux` or `chunk` -> compare transferred MB at `1080p` vs `480p` or `270p`.
-- **Is my Patreon account safe?**
-  Yes. The extension runs 100% locally, makes zero external network requests, never reads credentials, and only accesses `patreon.com` and Chrome storage. See [PRIVACY.md](PRIVACY.md).
-- **How do I update it later?**
-  Download and unzip the latest version over your folder (or run `git pull`), then click **Reload** on the extension in `chrome://extensions`.
+### From ZIP Archive
+
+1. Download the latest archive from [Releases](https://github.com/SachinthaX/patreon-video-quality-controller/releases) or [main.zip](https://github.com/SachinthaX/patreon-video-quality-controller/archive/refs/heads/main.zip).
+2. Extract the archive to a permanent local directory.
+3. Navigate to `chrome://extensions` in your browser.
+4. Enable **Developer mode** in the top-right corner.
+5. Click **Load unpacked** and select the folder containing `manifest.json`.
+
+### From Source (Git)
+
+```bash
+git clone https://github.com/SachinthaX/patreon-video-quality-controller.git
+```
+
+Load the cloned directory via `chrome://extensions` -> **Load unpacked**.
 
 ---
 
-## Project Structure
+## Usage
+
+| Control | Action |
+| :--- | :--- |
+| **In-player button** | Click the quality button above Patreon's right-side player controls to choose a resolution or `Auto`. |
+| **`Shift + Q`** | Toggle the in-player quality menu on the active video. |
+| **`Esc`** | Close the open quality menu. |
+| **Toolbar popup** | Pick a resolution or `Auto`, toggle the extension on/off, or open **Settings**. |
+
+---
+
+## How It Works
+
+Patreon native videos stream via **Mux HLS (`.m3u8`)** with separate server-side video renditions (such as `270p`, `480p`, `720p`, and `1080p`). The extension controls Patreon's underlying **HLS.js** playback instance directly and reorders startup master-playlist variants so playback starts cleanly at your chosen resolution and switches mid-video without reloading.
+
+---
+
+## Development
+
+### Verification & Packaging
+
+Run static, security, manifest, and hygiene checks:
+
+```bash
+python tests/verify_extension.py
+```
+
+Build a clean runtime-only `.zip` archive in `dist/`:
+
+```bash
+python scripts/package_release.py
+```
+
+For offline UI and HLS switching checks, open `tests/test_harness.html` directly in Chrome.
+
+### Project Structure
 
 ```text
-├── manifest.json                     # Chrome Manifest V3 config (MAIN + ISOLATED + options_ui)
-├── icons/                            # Minimal monochrome extension icons (16, 32, 48, 128 px)
+├── manifest.json                     # Chrome Manifest V3 configuration
+├── icons/                            # Extension icons (16, 32, 48, 128 px)
 ├── src/
-│   ├── shared/constants.js           # Shared defaults, modes, switch styles & formatters
-│   ├── background/service-worker.js  # Per-tab session state, badge & options relay
+│   ├── shared/constants.js           # Defaults, mode enums, and display quality resolver
+│   ├── background/service-worker.js  # Per-tab session state for the popup
 │   ├── page/
-│   │   ├── bridge.js                 # ISOLATED world chrome.storage <-> MAIN world bridge
-│   │   ├── manifest-parser.js        # HLS .m3u8 parser & startup variant reorderer
-│   │   ├── hls-engine.js             # Private hls.js capture, smooth switcher & telemetry
-│   │   └── player-ui.js              # Patreon-styled Shadow DOM in-player quality menu
+│   │   ├── bridge.js                 # ISOLATED <-> MAIN world storage bridge
+│   │   ├── manifest-parser.js        # HLS .m3u8 parser and startup reorderer
+│   │   ├── hls-engine.js             # HLS.js capture and seamless quality switcher
+│   │   └── player-ui.js              # Shadow DOM in-player quality selector
 │   ├── popup/                        # Compact toolbar popup
-│   └── options/                      # Full-tab Settings, Live Monitor & Guide page
-├── scripts/package_release.py        # Builds a clean dist/*.zip for GitHub Releases
+│   └── options/                      # Settings page
+├── scripts/package_release.py        # Release archive builder
 ├── tests/
-│   ├── verify_extension.py           # Automated MV3, security, hygiene & leak checks
-│   └── test_harness.html             # Offline mock player & hls.js test page
-├── PRIVACY.md                        # Zero-collection privacy policy
-├── CONTRIBUTING.md                   # Local dev & contribution guide
+│   ├── verify_extension.py           # Automated verification suite
+│   └── test_harness.html             # Offline mock player test page
+├── PRIVACY.md                        # Privacy policy
+├── CONTRIBUTING.md                   # Contribution guidelines
 └── LICENSE                           # MIT License
 ```
 
-## License
+---
 
-MIT License - see [LICENSE](LICENSE).
+## Limitations & Privacy
+
+- **Scope:** Targets Patreon native videos (Mux/HLS). Posts embedding YouTube or Vimeo iframes use those platforms' built-in quality menus.
+- **Privacy:** All processing occurs locally in the browser with no external network requests or analytics. Permissions are limited to `storage`, `activeTab`, and `*://*.patreon.com/*`. See [PRIVACY.md](PRIVACY.md).
+
+## Contributing & License
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. Licensed under the [MIT License](LICENSE).
+
+Developed by [SachinthaX](https://github.com/SachinthaX).

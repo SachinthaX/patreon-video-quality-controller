@@ -75,7 +75,6 @@
 
     <div class="controls">
       <button class="demo-btn" id="btn-run-asserts">Run Automated Assertions</button>
-      <button class="demo-btn" id="btn-sim-play">Simulate Playback Tick</button>
       <button class="demo-btn" id="btn-sim-reset">Simulate Patreon ABR Reset (Watchdog Test)</button>
       <button class="demo-btn" id="btn-fullscreen">Toggle Fullscreen</button>
     </div>
@@ -169,6 +168,13 @@ https://chunk.mux.com/1080p.m3u8?token=abc`;
           const target = v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
           setTimeout(() => this.switchTo(target, 'zero-waste transition'), 450);
         }
+        attachMedia() {}
+        loadSource() {}
+        destroy() {}
+        off(evt, fn) {
+          if (!this._handlers.has(evt)) return;
+          this._handlers.set(evt, this._handlers.get(evt).filter((h) => h !== fn));
+        }
         on(evt, fn) {
           if (!this._handlers.has(evt)) this._handlers.set(evt, []);
           this._handlers.get(evt).push(fn);
@@ -246,16 +252,6 @@ https://chunk.mux.com/1080p.m3u8?token=abc`;
         const shell = document.getElementById('player-shell');
         if (!document.fullscreenElement) shell.requestFullscreen();
         else document.exitFullscreen();
-      });
-      document.getElementById('btn-sim-play').addEventListener('click', () => {
-        const session = window.__PQC_ENGINE__.getPlayers()[0];
-        if (!session) return;
-        session.lastTime = 0;
-        Object.defineProperty(video, 'paused', { configurable: true, get: () => false });
-        Object.defineProperty(video, 'currentTime', { configurable: true, get: () => 2.5 });
-        video.dispatchEvent(new Event('timeupdate'));
-        const t = window.__PQC_ENGINE__.getTelemetry();
-        log(`Simulated 2.5s watch -> est. saved: ${window.__PQC_SHARED__.formatBytes(t.estimatedSavedBytes)}`, 'ok');
       });
 
       setTimeout(runAssertions, 450);

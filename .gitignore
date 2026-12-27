@@ -26,7 +26,8 @@ npm-debug.log*
 dist/
 build/
 
-# Environment & local secrets
+# Environment, local secrets & handoff notes (never track)
 .env
 .env.local
 .env.*.local
+CONTEXT.md

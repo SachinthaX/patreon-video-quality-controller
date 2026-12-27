@@ -1,5 +1,5 @@
 /**
- * Patreon-themed Full-Tab Settings & Info Page Controller.
+ * Patreon-themed Settings Page Controller.
  * Built strictly with DOM APIs (zero innerHTML) for XSS safety.
  */
 (function () {
@@ -8,39 +8,20 @@
   const shared = globalThis.__PQC_SHARED__;
   if (!shared) return;
 
-  const {
-    STORAGE_KEY,
-    MODES,
-    SWITCH_STYLES,
-    DEFAULT_SETTINGS,
-    MSG,
-    sanitizeSettings,
-    formatBitrate,
-    formatBytes,
-    formatEngineLabel,
-    formatModeLabel,
-  } = shared;
+  const { STORAGE_KEY, MODES, SWITCH_STYLES, DEFAULT_SETTINGS, sanitizeSettings } = shared;
 
   const dom = {
     mainContent: document.getElementById('main-content'),
     saveStatus: document.getElementById('save-status'),
     toggleEnabled: document.getElementById('toggle-enabled'),
     enabledLabel: document.getElementById('enabled-label'),
-    modeCap: document.getElementById('mode-cap'),
-    modeLock: document.getElementById('mode-lock'),
-    modeAuto: document.getElementById('mode-auto'),
     selectResolution: document.getElementById('select-resolution'),
+    toggleAllowLower: document.getElementById('toggle-allow-lower'),
     switchSmooth: document.getElementById('switch-smooth'),
     switchInstant: document.getElementById('switch-instant'),
     toggleOverlay: document.getElementById('toggle-overlay'),
     toggleAutohide: document.getElementById('toggle-autohide'),
     btnResetDefaults: document.getElementById('btn-reset-defaults'),
-    monRes: document.getElementById('mon-res'),
-    monEngine: document.getElementById('mon-engine'),
-    monUsed: document.getElementById('mon-used'),
-    monSaved: document.getElementById('mon-saved'),
-    tabList: document.getElementById('tab-list'),
-    btnResetStats: document.getElementById('btn-reset-stats'),
     footerVersion: document.getElementById('footer-version'),
   };
 
@@ -71,15 +52,15 @@
     dom.toggleEnabled.checked = settings.enabled;
     dom.enabledLabel.textContent = settings.enabled ? 'Enabled' : 'Disabled';
 
-    dom.modeCap.checked = settings.mode === MODES.CAP;
-    dom.modeLock.checked = settings.mode === MODES.LOCK;
-    dom.modeAuto.checked = settings.mode === MODES.AUTO;
-
-    const targetRes = settings.preferredHeight > 0 ? String(settings.preferredHeight) : '480';
-    if (Array.from(dom.selectResolution.options).some((o) => o.value === targetRes)) {
-      dom.selectResolution.value = targetRes;
+    const targetRes = settings.mode === MODES.AUTO ? '0' : String(settings.preferredHeight || 480);
+    if (!Array.from(dom.selectResolution.options).some((o) => o.value === targetRes)) {
+      const customOpt = document.createElement('option');
+      customOpt.value = targetRes;
+      customOpt.textContent = targetRes + 'p';
+      dom.selectResolution.appendChild(customOpt);
     }
-    dom.selectResolution.disabled = settings.mode === MODES.AUTO;
+    dom.selectResolution.value = targetRes;
+    dom.toggleAllowLower.checked = settings.allowLowerQuality;
 
     dom.switchSmooth.checked = settings.switchStyle === SWITCH_STYLES.SMOOTH;
     dom.switchInstant.checked = settings.switchStyle === SWITCH_STYLES.INSTANT;
@@ -88,95 +69,25 @@
     dom.toggleAutohide.checked = settings.autoHideOverlay;
   }
 
-  function renderMonitor(states) {
-    const valid = Array.isArray(states) ? states.filter((s) => s && s.state && s.state.activePlayer) : [];
-    dom.tabList.textContent = '';
-
-    if (valid.length === 0) {
-      dom.monRes.textContent = '-';
-      dom.monEngine.textContent = 'Idle';
-      dom.monUsed.textContent = '0 MB';
-      dom.monSaved.textContent = '0 MB';
-
-      const empty = document.createElement('p');
-      empty.className = 'empty-state';
-      empty.textContent =
-        'No active Patreon video tabs detected. Open a Patreon native video to see live telemetry here.';
-      dom.tabList.appendChild(empty);
-      return;
-    }
-
-    const primary = valid[0].state;
-    const ap = primary.activePlayer;
-    let totalUsed = 0;
-    let totalSaved = 0;
-
-    for (const entry of valid) {
-      const st = entry.state;
-      const tel = st.telemetry || {};
-      totalUsed += Math.max(tel.measuredBytes || 0, tel.estimatedBytes || 0);
-      totalSaved += tel.estimatedSavedBytes || 0;
-
-      const row = document.createElement('div');
-      row.className = 'tab-row';
-
-      const titleEl = document.createElement('span');
-      titleEl.className = 'tab-title';
-      titleEl.textContent = st.tabTitle || st.tabUrl || 'Patreon Video Tab';
-
-      const p = st.activePlayer;
-      const parts = [];
-      if (p.playingHeight > 0) parts.push(p.playingHeight + 'p');
-      if (p.videoWidth && p.videoHeight) parts.push(p.videoWidth + 'x' + p.videoHeight);
-      if (p.activeBitrate) parts.push(formatBitrate(p.activeBitrate));
-      parts.push(formatModeLabel(p.policyMode));
-
-      const metaEl = document.createElement('span');
-      metaEl.className = 'tab-meta';
-      metaEl.textContent = parts.join(' - ');
-
-      row.appendChild(titleEl);
-      row.appendChild(metaEl);
-      dom.tabList.appendChild(row);
-    }
-
-    dom.monRes.textContent = ap.playingHeight > 0 ? ap.playingHeight + 'p' : 'Loading...';
-    dom.monEngine.textContent = formatEngineLabel(ap.engineType);
-    dom.monUsed.textContent = formatBytes(totalUsed);
-    dom.monSaved.textContent = formatBytes(totalSaved);
-  }
-
-  async function refreshMonitor() {
-    try {
-      const resp = await chrome.runtime.sendMessage({ type: MSG.GET_ALL_STATES });
-      if (resp && resp.ok) {
-        if (resp.settings) {
-          settings = sanitizeSettings(resp.settings);
-          renderSettings();
-        }
-        renderMonitor(resp.states);
-      }
-    } catch (_) {}
-  }
-
   function bindEvents() {
     dom.toggleEnabled.addEventListener('change', () => {
       savePatch({ enabled: dom.toggleEnabled.checked });
     });
 
-    [dom.modeCap, dom.modeLock, dom.modeAuto].forEach((radio) => {
-      radio.addEventListener('change', () => {
-        if (!radio.checked) return;
-        const mode = radio.value;
-        const preferredHeight = mode === MODES.AUTO ? 0 : parseInt(dom.selectResolution.value, 10) || 480;
-        savePatch({ mode, preferredHeight });
-      });
+    dom.selectResolution.addEventListener('change', () => {
+      const h = parseInt(dom.selectResolution.value, 10) || 0;
+      if (h === 0) {
+        savePatch({ mode: MODES.AUTO, preferredHeight: 0 });
+      } else {
+        const mode = settings.allowLowerQuality ? MODES.CAP : MODES.LOCK;
+        savePatch({ mode, preferredHeight: h });
+      }
     });
 
-    dom.selectResolution.addEventListener('change', () => {
-      const h = parseInt(dom.selectResolution.value, 10) || 480;
-      const mode = settings.mode === MODES.AUTO ? MODES.CAP : settings.mode;
-      savePatch({ mode, preferredHeight: h });
+    dom.toggleAllowLower.addEventListener('change', () => {
+      const allowLowerQuality = dom.toggleAllowLower.checked;
+      const mode = settings.mode === MODES.AUTO ? MODES.AUTO : allowLowerQuality ? MODES.CAP : MODES.LOCK;
+      savePatch({ allowLowerQuality, mode });
     });
 
     [dom.switchSmooth, dom.switchInstant].forEach((radio) => {
@@ -198,21 +109,11 @@
       showSavedNotice('Defaults restored');
     });
 
-    dom.btnResetStats.addEventListener('click', async () => {
-      try {
-        await chrome.runtime.sendMessage({
-          type: MSG.BROADCAST_COMMAND,
-          command: { action: 'RESET_STATS' },
-        });
-        showSavedNotice('Counters reset');
-        setTimeout(refreshMonitor, 350);
-      } catch (_) {}
-    });
-
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'sync' || !changes[STORAGE_KEY]) return;
-      settings = sanitizeSettings(changes[STORAGE_KEY].newValue);
-      renderSettings();
+      if (area === 'sync' && changes[STORAGE_KEY]) {
+        settings = sanitizeSettings(changes[STORAGE_KEY].newValue);
+        renderSettings();
+      }
     });
   }
 
@@ -232,8 +133,6 @@
     } catch (_) {}
 
     renderSettings();
-    await refreshMonitor();
-    setInterval(refreshMonitor, 2000);
   }
 
   init();
