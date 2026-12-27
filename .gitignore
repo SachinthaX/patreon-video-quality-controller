@@ -1,0 +1,32 @@
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# IDEs
+.vscode/
+.idea/
+*.sublime-workspace
+*.sublime-project
+
+# Chrome extension packaging & keys (never commit private .pem signing keys)
+*.pem
+*.crx
+*.zip
+
+# Node / Python / Build artifacts
+node_modules/
+__pycache__/
+*.py[cod]
+*.log
+npm-debug.log*
+dist/
+build/
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local

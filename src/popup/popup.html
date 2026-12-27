@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Patreon Video Quality Controller</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- Top Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="4" width="20" height="16" rx="4" stroke="currentColor" stroke-width="2"/>
+            <polygon points="10,8.5 16,12 10,15.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Patreon Quality</h1>
+          <p class="brand-sub">Smooth Switch &amp; Data Saver</p>
+        </div>
+      </div>
+      <label class="power-switch" title="Enable or disable extension">
+        <input type="checkbox" id="toggle-enabled">
+        <span class="power-slider"></span>
+      </label>
+    </header>
+
+    <!-- Live Stream Status Card -->
+    <section class="card status-card" id="status-card">
+      <div class="status-top">
+        <div class="status-indicator">
+          <span class="dot" id="status-dot"></span>
+          <span class="status-title" id="status-title">Checking Patreon tab…</span>
+        </div>
+        <span class="engine-pill" id="engine-pill">Idle</span>
+      </div>
+      <div class="status-metrics" id="status-metrics">
+        <span class="live-res" id="live-res">—</span>
+        <span class="live-meta" id="live-meta">Open a Patreon native video to control quality</span>
+      </div>
+    </section>
+
+    <!-- Enforcement Mode (Auto / Max Cap / Hard Lock) -->
+    <section class="card">
+      <div class="section-head">
+        <span class="section-label">Quality Mode</span>
+        <span class="section-hint" id="mode-badge">Data Saver</span>
+      </div>
+      <div class="segmented" id="mode-segmented" role="radiogroup" aria-label="Quality enforcement mode">
+        <button type="button" class="seg-btn" data-mode="auto">Auto</button>
+        <button type="button" class="seg-btn" data-mode="cap">Max Cap</button>
+        <button type="button" class="seg-btn" data-mode="lock">Hard Lock</button>
+      </div>
+      <p class="mode-desc" id="mode-desc">Never exceeds your chosen resolution while smoothly adapting down on slow networks.</p>
+    </section>
+
+    <!-- Resolution Picker -->
+    <section class="card">
+      <div class="section-head">
+        <span class="section-label">Target Resolution</span>
+        <span class="section-hint" id="tiers-hint">Presets</span>
+      </div>
+      <div class="quality-grid" id="quality-grid"></div>
+    </section>
+
+    <!-- Toolbox Controls -->
+    <section class="card">
+      <div class="section-head">
+        <span class="section-label">Toolbox &amp; Smooth Switching</span>
+      </div>
+
+      <div class="sub-label">Mid-Playback Switch Style</div>
+      <div class="segmented compact" id="switch-segmented" role="radiogroup" aria-label="Switch style">
+        <button type="button" class="seg-btn" data-style="seamless" title="Switches at next segment boundary with zero stutter">Seamless</button>
+        <button type="button" class="seg-btn" data-style="zero-waste" title="Finishes buffered chunks first so zero bytes are wasted">Zero-Waste</button>
+        <button type="button" class="seg-btn" data-style="instant" title="Flushes forward buffer for immediate switch">Instant</button>
+      </div>
+      <p class="mode-desc" id="switch-desc">Switches smoothly on the next ~2–4s segment boundary with zero stutter.</p>
+
+      <div class="toggles">
+        <label class="toggle-row">
+          <div class="toggle-copy">
+            <span class="toggle-title">In-Player YouTube Menu</span>
+            <span class="toggle-sub">Show quality gear overlay on Patreon videos (Shift+Q)</span>
+          </div>
+          <input type="checkbox" class="mini-check" id="toggle-overlay">
+        </label>
+
+        <label class="toggle-row">
+          <div class="toggle-copy">
+            <span class="toggle-title">Auto-Hide Player Button</span>
+            <span class="toggle-sub">Fade button when cursor leaves the video</span>
+          </div>
+          <input type="checkbox" class="mini-check" id="toggle-autohide">
+        </label>
+
+        <label class="toggle-row">
+          <div class="toggle-copy">
+            <span class="toggle-title">Remember Across Posts</span>
+            <span class="toggle-sub">Keep quality &amp; lock setting on every Patreon video</span>
+          </div>
+          <input type="checkbox" class="mini-check" id="toggle-remember">
+        </label>
+
+        <label class="toggle-row">
+          <div class="toggle-copy">
+            <span class="toggle-title">Strict Manifest Filter <span class="adv-tag">NET</span></span>
+            <span class="toggle-sub">Filter .m3u8 at network layer (fallback if player blocks live API)</span>
+          </div>
+          <input type="checkbox" class="mini-check" id="toggle-strict">
+        </label>
+      </div>
+    </section>
+
+    <!-- Data Saver Telemetry -->
+    <section class="card telemetry-card">
+      <div class="section-head">
+        <span class="section-label">Session Data Monitor</span>
+        <div class="telemetry-actions">
+          <button type="button" class="ghost-btn" id="btn-reload" title="Re-apply stream cleanly at current timestamp">Re-sync</button>
+          <button type="button" class="ghost-btn" id="btn-reset" title="Reset session counters">Reset</button>
+        </div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">Video Data</span>
+          <span class="stat-value" id="stat-used">0 MB</span>
+        </div>
+        <div class="stat-box accent">
+          <span class="stat-label">Est. Saved</span>
+          <span class="stat-value green" id="stat-saved">0 MB</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Bandwidth Cut</span>
+          <span class="stat-value" id="stat-percent">0%</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="../shared/constants.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
