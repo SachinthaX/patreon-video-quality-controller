@@ -426,6 +426,18 @@
       const hit = chain.find((el) => el && el.tagName === tag);
       if (hit) return hit;
     }
+    // Patreon custom React player root (holds both <video> and .controls-container)
+    const patreonRoot = chain.find(
+      (el) =>
+        el &&
+        el.tagName === 'DIV' &&
+        typeof el.className === 'string' &&
+        (el.className.includes('player') ||
+          el.className.includes('videoRoot') ||
+          (el.querySelector && el.querySelector('.controls-container')))
+    );
+    if (patreonRoot) return patreonRoot;
+
     const vjs = chain.find((el) => el && el.classList && el.classList.contains('video-js'));
     if (vjs) return vjs;
 
@@ -467,17 +479,91 @@
     return null;
   }
 
-  // Also capture global Hls constructor if present (some sites expose window.Hls)
+  // Capture BOTH globally-exposed Hls AND privately-bundled Hls (e.g. Next.js Turbopack/Webpack)
   const capturedHlsInstances = new WeakMap();
-  if (typeof root.Hls === 'function' && root.Hls.prototype && typeof root.Hls.prototype.attachMedia === 'function') {
-    const origAttach = root.Hls.prototype.attachMedia;
-    root.Hls.prototype.attachMedia = function pqcAttachMedia(media) {
-      if (media) {
-        capturedHlsInstances.set(media, this);
-        const session = playerMap.get(media);
-        if (session) session.bindHlsDirect(this);
+  const discoveredHlsPool = new Set();
+  const patchedHlsProtos = new WeakSet();
+
+  function looksLikeHlsInstance(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    try {
+      return (
+        typeof obj.attachMedia === 'function' &&
+        typeof obj.loadSource === 'function' &&
+        typeof obj.on === 'function' &&
+        typeof obj.destroy === 'function' &&
+        'autoLevelCapping' in obj
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function registerCapturedHls(hls, media) {
+    if (!hls) return;
+    discoveredHlsPool.add(hls);
+    const targetMedia = media || hls._media || hls.media || null;
+    if (targetMedia && targetMedia.tagName === 'VIDEO') {
+      capturedHlsInstances.set(targetMedia, hls);
+      let session = playerMap.get(targetMedia);
+      if (!session) {
+        session = new PlayerSession(targetMedia);
+        playerMap.set(targetMedia, session);
+        if (!activePlayerId) activePlayerId = session.id;
+        emitChange('player-added', session);
       }
-      return origAttach.apply(this, arguments);
+      session.bindHlsDirect(hls);
+    }
+  }
+
+  function patchHlsPrototype(proto) {
+    if (!proto || patchedHlsProtos.has(proto) || typeof proto.attachMedia !== 'function') return false;
+    patchedHlsProtos.add(proto);
+    const origAttach = proto.attachMedia;
+    proto.attachMedia = function pqcAttachMedia(mediaArg) {
+      const mediaEl = mediaArg && 'media' in mediaArg ? mediaArg.media : mediaArg;
+      const result = origAttach.apply(this, arguments);
+      try {
+        registerCapturedHls(this, mediaEl);
+      } catch (_) {}
+      return result;
+    };
+    return true;
+  }
+
+  if (typeof root.Hls === 'function' && root.Hls.prototype) {
+    patchHlsPrototype(root.Hls.prototype);
+  }
+
+  // Self-unhooking Function.prototype.bind bootstrap trap:
+  // Captures privately-bundled hls.js instances on first controller initialization
+  // (e.g. BufferController/FpsController calling fn.bind(this) where this.hls is the Hls instance),
+  // patches Hls.prototype.attachMedia once, and immediately restores native Function.prototype.bind!
+  if (typeof Function.prototype.bind === 'function') {
+    const origBind = Function.prototype.bind;
+    Function.prototype.bind = function pqcBootstrapBind(thisArg) {
+      if (thisArg && typeof thisArg === 'object') {
+        let candidate = null;
+        try {
+          if (thisArg.hls && typeof thisArg.hls === 'object') {
+            candidate = thisArg.hls;
+          } else if (typeof thisArg.attachMedia === 'function') {
+            candidate = thisArg;
+          }
+        } catch (_) {}
+
+        if (candidate && looksLikeHlsInstance(candidate)) {
+          try {
+            const proto = Object.getPrototypeOf(candidate);
+            if (patchHlsPrototype(proto)) {
+              // Restore native bind immediately — zero ongoing overhead!
+              Function.prototype.bind = origBind;
+            }
+            registerCapturedHls(candidate, candidate._media || candidate.media);
+          } catch (_) {}
+        }
+      }
+      return origBind.apply(this, arguments);
     };
   }
 
@@ -576,8 +662,17 @@
       this.host = findOuterPlayerHost(this.video);
       this.discoveryTicks++;
 
-      // Check global Hls.attachMedia capture first
-      const directHls = capturedHlsInstances.get(this.video);
+      // Check captured Hls instances (both global & privately-bundled via attachMedia hook)
+      let directHls = capturedHlsInstances.get(this.video);
+      if (!directHls && discoveredHlsPool.size > 0) {
+        for (const h of discoveredHlsPool) {
+          if (h && (h._media === this.video || h.media === this.video)) {
+            directHls = h;
+            capturedHlsInstances.set(this.video, h);
+            break;
+          }
+        }
+      }
       if (directHls && !this.hlsBound) {
         this.bindHlsDirect(directHls);
         clearInterval(this.discoveryTimer);
@@ -911,6 +1006,9 @@
             const capIdx = this.findBestHlsLevelIndex(resolvedHeight, MODES.CAP);
             if (capIdx >= 0) {
               hls.autoLevelCapping = capIdx;
+              if (hls.currentLevel === -1 && 'startLevel' in hls) {
+                try { hls.startLevel = capIdx; } catch (_) {}
+              }
               const currentlyAboveCap = this.getPlayingHeight() > resolvedHeight;
 
               if (currentlyAboveCap && policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) {
@@ -934,6 +1032,9 @@
             const targetIdx = this.findBestHlsLevelIndex(resolvedHeight, MODES.LOCK);
             if (targetIdx >= 0) {
               hls.autoLevelCapping = -1;
+              if (hls.currentLevel === -1 && 'startLevel' in hls) {
+                try { hls.startLevel = targetIdx; } catch (_) {}
+              }
               const playingH = this.getPlayingHeight();
               const alreadyPinned =
                 !hls.autoLevelEnabled &&

@@ -38,7 +38,7 @@
     .pqc-anchor {
       position: absolute;
       right: 14px;
-      bottom: 54px;
+      bottom: 74px;
       display: flex;
       flex-direction: column;
       align-items: flex-end;
@@ -993,4 +993,4 @@
   } else {
     syncOverlays();
   }
-})();
+})(typeof globalThis !== 'undefined' ? globalThis : self);
