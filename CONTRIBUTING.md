@@ -15,10 +15,11 @@ Contributions, bug reports, and suggestions are welcome.
 
 ## Verification & Packaging
 
-Before opening a pull request, run the verification script:
+Before opening a pull request, run the verification and unit test suites:
 
 ```bash
 python tests/verify_extension.py
+node tests/unit_tests.js
 ```
 
 To build a clean release `.zip` (runtime files only):

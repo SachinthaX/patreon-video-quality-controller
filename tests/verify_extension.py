@@ -329,6 +329,7 @@ def verify_extension():
         "src/page/player-ui.js",
         "src/popup/popup.js",
         "src/options/options.js",
+        "tests/unit_tests.js",
     ]
     for rel in js_files:
         check_js_delimiters(os.path.join(ROOT, rel))
