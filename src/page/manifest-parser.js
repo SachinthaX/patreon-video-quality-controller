@@ -193,12 +193,21 @@
       return { text, parsed: null, modified: false, action: 'passthrough' };
     }
 
-    if (!settings || !settings.enabled || settings.mode === MODES.AUTO || !settings.preferredHeight) {
+    if (
+      !settings ||
+      !settings.enabled ||
+      settings.mode === MODES.AUTO ||
+      !settings.preferredHeight
+    ) {
       return { text, parsed, modified: false, action: 'auto' };
     }
 
     const availableHeights = parsed.variants.map((v) => v.qualityHeight).filter((h) => h > 0);
-    const resolvedHeight = resolveTargetHeight(availableHeights, settings.preferredHeight, settings.mode);
+    const resolvedHeight = resolveTargetHeight(
+      availableHeights,
+      settings.preferredHeight,
+      settings.mode
+    );
     if (!resolvedHeight) {
       return { text, parsed, modified: false, action: 'unresolved' };
     }

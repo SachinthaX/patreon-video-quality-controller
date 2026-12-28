@@ -1,109 +1,127 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Patreon Quality Controller - Local Smooth-Switch Test Harness</title>
-  <style>
-    body {
-      margin: 0;
-      padding: 24px;
-      background: #0d0d11;
-      color: #f4f4f5;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    .wrap {
-      max-width: 900px;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    h1 { font-size: 18px; margin: 0; }
-    p { font-size: 13px; color: #a1a1aa; margin: 4px 0 0; }
-    .player-shell {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 16 / 9;
-      background: #000;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1px solid rgba(255,255,255,0.1);
-    }
-    mux-player {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-    .log-box {
-      background: #16161c;
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 10px;
-      padding: 12px;
-      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-      font-size: 12px;
-      max-height: 220px;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      color: #d4d4d8;
-    }
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    button.demo-btn {
-      background: #23232c;
-      color: #fff;
-      border: 1px solid rgba(255,255,255,0.14);
-      border-radius: 8px;
-      padding: 7px 12px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button.demo-btn:hover { background: #30303d; }
-    .ok { color: #34d399; }
-    .warn { color: #fbbf24; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <div>
-      <h1>Patreon Video Quality Controller - Offline Verification Harness</h1>
-      <p>Simulates a Shadow-DOM &lt;mux-player&gt; backed by a mock hls.js engine and Mux .m3u8 master playlist.</p>
-    </div>
-
-    <div class="controls">
-      <button class="demo-btn" id="btn-run-asserts">Run Automated Assertions</button>
-      <button class="demo-btn" id="btn-sim-reset">Simulate Patreon ABR Reset (Watchdog Test)</button>
-      <button class="demo-btn" id="btn-fullscreen">Toggle Fullscreen</button>
-    </div>
-
-    <div class="player-shell" id="player-shell">
-      <mux-player id="demo-mux"></mux-player>
-    </div>
-
-    <div class="log-box" id="log"></div>
-  </div>
-
-  <!-- Load extension MAIN-world scripts in exact manifest order -->
-  <script src="../src/shared/constants.js"></script>
-  <script src="../src/page/manifest-parser.js"></script>
-  <script src="../src/page/hls-engine.js"></script>
-  <script src="../src/page/player-ui.js"></script>
-
-  <script>
-    (function () {
-      const logEl = document.getElementById('log');
-      function log(msg, cls) {
-        const line = document.createElement('div');
-        if (cls) line.className = cls;
-        line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-        logEl.appendChild(line);
-        logEl.scrollTop = logEl.scrollHeight;
+  <head>
+    <meta charset="UTF-8" />
+    <title>Patreon Quality Controller - Local Smooth-Switch Test Harness</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #0d0d11;
+        color: #f4f4f5;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       }
+      .wrap {
+        max-width: 900px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0;
+      }
+      p {
+        font-size: 13px;
+        color: #a1a1aa;
+        margin: 4px 0 0;
+      }
+      .player-shell {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      mux-player {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .log-box {
+        background: #16161c;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 10px;
+        padding: 12px;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 12px;
+        max-height: 220px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        color: #d4d4d8;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      button.demo-btn {
+        background: #23232c;
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 8px;
+        padding: 7px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.demo-btn:hover {
+        background: #30303d;
+      }
+      .ok {
+        color: #34d399;
+      }
+      .warn {
+        color: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div>
+        <h1>Patreon Video Quality Controller - Offline Verification Harness</h1>
+        <p>
+          Simulates a Shadow-DOM &lt;mux-player&gt; backed by a mock hls.js engine and Mux .m3u8
+          master playlist.
+        </p>
+      </div>
 
-      const SAMPLE_M3U8 = `#EXTM3U
+      <div class="controls">
+        <button class="demo-btn" id="btn-run-asserts">Run Automated Assertions</button>
+        <button class="demo-btn" id="btn-sim-reset">
+          Simulate Patreon ABR Reset (Watchdog Test)
+        </button>
+        <button class="demo-btn" id="btn-fullscreen">Toggle Fullscreen</button>
+      </div>
+
+      <div class="player-shell" id="player-shell">
+        <mux-player id="demo-mux"></mux-player>
+      </div>
+
+      <div class="log-box" id="log"></div>
+    </div>
+
+    <!-- Load extension MAIN-world scripts in exact manifest order -->
+    <script src="../src/shared/constants.js"></script>
+    <script src="../src/page/manifest-parser.js"></script>
+    <script src="../src/page/hls-engine.js"></script>
+    <script src="../src/page/player-ui.js"></script>
+
+    <script>
+      (function () {
+        const logEl = document.getElementById('log');
+        function log(msg, cls) {
+          const line = document.createElement('div');
+          if (cls) line.className = cls;
+          line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+          logEl.appendChild(line);
+          logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        const SAMPLE_M3U8 = `#EXTM3U
 #EXT-X-VERSION:4
 #EXT-X-INDEPENDENT-SEGMENTS
 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-0",NAME="Default",DEFAULT=YES,AUTOSELECT=YES,URI="https://chunk.mux.com/audio.m3u8"
@@ -118,144 +136,198 @@ https://chunk.mux.com/720p.m3u8?token=abc
 #EXT-X-STREAM-INF:BANDWIDTH=6200000,AVERAGE-BANDWIDTH=5400000,RESOLUTION=1920x1080,FRAME-RATE=30.000,CODECS="avc1.640028,mp4a.40.2",AUDIO="audio-0"
 https://chunk.mux.com/1080p.m3u8?token=abc`;
 
-      // Mock hls.js instance faithfully modeling currentLevel, nextLevel, loadLevel, autoLevelCapping
-      class MockHls {
-        constructor(video) {
-          this.video = video;
-          this.levels = [
-            { width: 480, height: 270, bitrate: 640000, frameRate: 30 },
-            { width: 640, height: 360, bitrate: 1100000, frameRate: 30 },
-            { width: 854, height: 480, bitrate: 2100000, frameRate: 30 },
-            { width: 1280, height: 720, bitrate: 3800000, frameRate: 30 },
-            { width: 1920, height: 1080, bitrate: 6200000, frameRate: 30 },
-          ];
-          this._currentLevel = 4; // Starts at 1080p
-          this._nextLevel = -1;
-          this._loadLevel = -1;
-          this._autoLevelCapping = -1;
-          this._handlers = new Map();
-          this.syncVideoDims();
-        }
-        get autoLevelEnabled() { return this._nextLevel === -1 && this._loadLevel === -1; }
-        get autoLevelCapping() { return this._autoLevelCapping; }
-        set autoLevelCapping(v) {
-          this._autoLevelCapping = v;
-          log(`MockHls: autoLevelCapping = ${v} (${v >= 0 ? this.levels[v].height + 'p' : 'unlimited'})`);
-          if (v >= 0 && this._currentLevel > v) {
-            setTimeout(() => this.switchTo(v, 'ABR cap transition'), 250);
+        // Mock hls.js instance faithfully modeling currentLevel, nextLevel, loadLevel, autoLevelCapping
+        class MockHls {
+          constructor(video) {
+            this.video = video;
+            this.levels = [
+              { width: 480, height: 270, bitrate: 640000, frameRate: 30 },
+              { width: 640, height: 360, bitrate: 1100000, frameRate: 30 },
+              { width: 854, height: 480, bitrate: 2100000, frameRate: 30 },
+              { width: 1280, height: 720, bitrate: 3800000, frameRate: 30 },
+              { width: 1920, height: 1080, bitrate: 6200000, frameRate: 30 },
+            ];
+            this._currentLevel = 4; // Starts at 1080p
+            this._nextLevel = -1;
+            this._loadLevel = -1;
+            this._autoLevelCapping = -1;
+            this._handlers = new Map();
+            this.syncVideoDims();
+          }
+          get autoLevelEnabled() {
+            return this._nextLevel === -1 && this._loadLevel === -1;
+          }
+          get autoLevelCapping() {
+            return this._autoLevelCapping;
+          }
+          set autoLevelCapping(v) {
+            this._autoLevelCapping = v;
+            log(
+              `MockHls: autoLevelCapping = ${v} (${v >= 0 ? this.levels[v].height + 'p' : 'unlimited'})`
+            );
+            if (v >= 0 && this._currentLevel > v) {
+              setTimeout(() => this.switchTo(v, 'ABR cap transition'), 250);
+            }
+          }
+          get currentLevel() {
+            return this._currentLevel;
+          }
+          set currentLevel(v) {
+            this._nextLevel = v;
+            this._loadLevel = v;
+            log(`MockHls: INSTANT currentLevel = ${v} (buffer flush)`);
+            const target =
+              v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
+            this.switchTo(target, 'instant switch');
+          }
+          get nextLevel() {
+            return this._nextLevel;
+          }
+          set nextLevel(v) {
+            this._nextLevel = v;
+            this._loadLevel = v;
+            log(`MockHls: SEAMLESS nextLevel = ${v} (next fragment boundary)`);
+            const target =
+              v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
+            setTimeout(() => this.switchTo(target, 'seamless next fragment'), 300);
+          }
+          get loadLevel() {
+            return this._loadLevel;
+          }
+          set loadLevel(v) {
+            this._loadLevel = v;
+            log(`MockHls: ZERO-WASTE loadLevel = ${v} (after buffer finishes)`);
+            const target =
+              v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
+            setTimeout(() => this.switchTo(target, 'zero-waste transition'), 450);
+          }
+          attachMedia() {}
+          loadSource() {}
+          destroy() {}
+          off(evt, fn) {
+            if (!this._handlers.has(evt)) return;
+            this._handlers.set(
+              evt,
+              this._handlers.get(evt).filter((h) => h !== fn)
+            );
+          }
+          on(evt, fn) {
+            if (!this._handlers.has(evt)) this._handlers.set(evt, []);
+            this._handlers.get(evt).push(fn);
+          }
+          emit(evt, data) {
+            (this._handlers.get(evt) || []).forEach((fn) => fn(evt, data));
+          }
+          syncVideoDims() {
+            const lvl = this.levels[this._currentLevel] || this.levels[2];
+            Object.defineProperty(this.video, 'videoWidth', {
+              configurable: true,
+              get: () => lvl.width,
+            });
+            Object.defineProperty(this.video, 'videoHeight', {
+              configurable: true,
+              get: () => lvl.height,
+            });
+            this.video.dispatchEvent(new Event('resize'));
+          }
+          switchTo(idx, reason) {
+            this._currentLevel = idx;
+            this.syncVideoDims();
+            this.emit('hlsLevelSwitched', { level: idx });
+            log(`MockHls: Playing ${this.levels[idx].height}p (${reason})`, 'ok');
           }
         }
-        get currentLevel() { return this._currentLevel; }
-        set currentLevel(v) {
-          this._nextLevel = v;
-          this._loadLevel = v;
-          log(`MockHls: INSTANT currentLevel = ${v} (buffer flush)`);
-          const target = v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
-          this.switchTo(target, 'instant switch');
-        }
-        get nextLevel() { return this._nextLevel; }
-        set nextLevel(v) {
-          this._nextLevel = v;
-          this._loadLevel = v;
-          log(`MockHls: SEAMLESS nextLevel = ${v} (next fragment boundary)`);
-          const target = v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
-          setTimeout(() => this.switchTo(target, 'seamless next fragment'), 300);
-        }
-        get loadLevel() { return this._loadLevel; }
-        set loadLevel(v) {
-          this._loadLevel = v;
-          log(`MockHls: ZERO-WASTE loadLevel = ${v} (after buffer finishes)`);
-          const target = v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
-          setTimeout(() => this.switchTo(target, 'zero-waste transition'), 450);
-        }
-        attachMedia() {}
-        loadSource() {}
-        destroy() {}
-        off(evt, fn) {
-          if (!this._handlers.has(evt)) return;
-          this._handlers.set(evt, this._handlers.get(evt).filter((h) => h !== fn));
-        }
-        on(evt, fn) {
-          if (!this._handlers.has(evt)) this._handlers.set(evt, []);
-          this._handlers.get(evt).push(fn);
-        }
-        emit(evt, data) {
-          (this._handlers.get(evt) || []).forEach((fn) => fn(evt, data));
-        }
-        syncVideoDims() {
-          const lvl = this.levels[this._currentLevel] || this.levels[2];
-          Object.defineProperty(this.video, 'videoWidth', { configurable: true, get: () => lvl.width });
-          Object.defineProperty(this.video, 'videoHeight', { configurable: true, get: () => lvl.height });
-          this.video.dispatchEvent(new Event('resize'));
-        }
-        switchTo(idx, reason) {
-          this._currentLevel = idx;
-          this.syncVideoDims();
-          this.emit('hlsLevelSwitched', { level: idx });
-          log(`MockHls: Playing ${this.levels[idx].height}p (${reason})`, 'ok');
-        }
-      }
 
-      // Mount Shadow DOM <mux-player> -> <mux-video> -> <video>
-      const muxPlayer = document.getElementById('demo-mux');
-      const sr = muxPlayer.attachShadow({ mode: 'open' });
-      const canvas = document.createElement('div');
-      canvas.style.cssText = 'position:relative;width:100%;height:100%;background:radial-gradient(circle at 30% 30%, #2a1932, #0d0d13);display:flex;align-items:center;justify-content:center;color:#a1a1aa;font-size:15px;';
-      const video = document.createElement('video');
-      video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
-      const label = document.createElement('div');
-      label.textContent = 'Mock Patreon Mux Player (Click gear button at bottom-right or press Shift+Q)';
-      label.style.cssText = 'z-index:1;pointer-events:none;text-align:center;padding:16px;';
-      canvas.appendChild(video);
-      canvas.appendChild(label);
-      sr.appendChild(canvas);
+        // Mount Shadow DOM <mux-player> -> <mux-video> -> <video>
+        const muxPlayer = document.getElementById('demo-mux');
+        const sr = muxPlayer.attachShadow({ mode: 'open' });
+        const canvas = document.createElement('div');
+        canvas.style.cssText =
+          'position:relative;width:100%;height:100%;background:radial-gradient(circle at 30% 30%, #2a1932, #0d0d13);display:flex;align-items:center;justify-content:center;color:#a1a1aa;font-size:15px;';
+        const video = document.createElement('video');
+        video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
+        const label = document.createElement('div');
+        label.textContent =
+          'Mock Patreon Mux Player (Click gear button at bottom-right or press Shift+Q)';
+        label.style.cssText = 'z-index:1;pointer-events:none;text-align:center;padding:16px;';
+        canvas.appendChild(video);
+        canvas.appendChild(label);
+        sr.appendChild(canvas);
 
-      const mockHls = new MockHls(video);
-      muxPlayer.media = { _hls: mockHls };
+        const mockHls = new MockHls(video);
+        muxPlayer.media = { _hls: mockHls };
 
-      window.__PQC_ENGINE__.scanNow();
-      log('Mock <mux-player> mounted & scanned.', 'ok');
+        window.__PQC_ENGINE__.scanNow();
+        log('Mock <mux-player> mounted & scanned.', 'ok');
 
-      // Run automated browser assertions
-      function runAssertions() {
-        const M = window.__PQC_MANIFEST__;
-        const S = window.__PQC_SHARED__;
-        let pass = 0, fail = 0;
-        function assert(cond, desc) {
-          if (cond) { pass++; log('PASS: ' + desc, 'ok'); }
-          else { fail++; log('FAIL: ' + desc, 'warn'); }
+        // Run automated browser assertions
+        function runAssertions() {
+          const M = window.__PQC_MANIFEST__;
+          const S = window.__PQC_SHARED__;
+          let pass = 0,
+            fail = 0;
+          function assert(cond, desc) {
+            if (cond) {
+              pass++;
+              log('PASS: ' + desc, 'ok');
+            } else {
+              fail++;
+              log('FAIL: ' + desc, 'warn');
+            }
+          }
+
+          const parsed = M.parseMasterPlaylist(SAMPLE_M3U8, 'https://stream.mux.com/test.m3u8');
+          assert(parsed && parsed.tiers.length === 5, 'Parsed 5 unique Mux tiers');
+          assert(
+            parsed.tiers[0].height === 1080 && parsed.tiers[4].height === 270,
+            'Sorted tiers 1080p -> 270p'
+          );
+
+          const smooth = M.transformMasterPlaylist(SAMPLE_M3U8, {
+            enabled: true,
+            mode: S.MODES.LOCK,
+            preferredHeight: 480,
+          });
+          assert(
+            smooth.modified && smooth.action === 'reorder-start' && smooth.keptCount === 5,
+            'Smooth mode reorders 480p first while keeping all 5 variants'
+          );
+          assert(
+            smooth.text.includes('#EXT-X-MEDIA:TYPE=AUDIO'),
+            'Audio track preserved in smooth mode'
+          );
+          assert(
+            M.resolveTargetHeight([270, 360, 480, 720, 1080], 540, S.MODES.CAP) === 480,
+            'CAP mode never exceeds ceiling (540 -> 480)'
+          );
+          assert(
+            M.resolveTargetHeight([270, 360, 480, 720, 1080], 720, S.MODES.LOCK) === 720,
+            'LOCK mode matches exact tier'
+          );
+
+          const players = window.__PQC_ENGINE__.getPlayers();
+          assert(
+            players.length === 1 && players[0].engineType === 'hls.js',
+            'Shadow DOM <mux-player> auto-discovered hls.js engine'
+          );
+
+          log(`Assertions complete: ${pass} passed, ${fail} failed`, fail === 0 ? 'ok' : 'warn');
         }
 
-        const parsed = M.parseMasterPlaylist(SAMPLE_M3U8, 'https://stream.mux.com/test.m3u8');
-        assert(parsed && parsed.tiers.length === 5, 'Parsed 5 unique Mux tiers');
-        assert(parsed.tiers[0].height === 1080 && parsed.tiers[4].height === 270, 'Sorted tiers 1080p -> 270p');
+        document.getElementById('btn-run-asserts').addEventListener('click', runAssertions);
+        document.getElementById('btn-sim-reset').addEventListener('click', () => {
+          mockHls._nextLevel = -1;
+          mockHls._loadLevel = -1;
+          mockHls.switchTo(4, 'simulated Patreon ABR reset to 1080p');
+        });
+        document.getElementById('btn-fullscreen').addEventListener('click', () => {
+          const shell = document.getElementById('player-shell');
+          if (!document.fullscreenElement) shell.requestFullscreen();
+          else document.exitFullscreen();
+        });
 
-        const smooth = M.transformMasterPlaylist(SAMPLE_M3U8, { enabled: true, mode: S.MODES.LOCK, preferredHeight: 480 });
-        assert(smooth.modified && smooth.action === 'reorder-start' && smooth.keptCount === 5, 'Smooth mode reorders 480p first while keeping all 5 variants');
-        assert(smooth.text.includes('#EXT-X-MEDIA:TYPE=AUDIO'), 'Audio track preserved in smooth mode');
-        assert(M.resolveTargetHeight([270, 360, 480, 720, 1080], 540, S.MODES.CAP) === 480, 'CAP mode never exceeds ceiling (540 -> 480)');
-        assert(M.resolveTargetHeight([270, 360, 480, 720, 1080], 720, S.MODES.LOCK) === 720, 'LOCK mode matches exact tier');
-
-        const players = window.__PQC_ENGINE__.getPlayers();
-        assert(players.length === 1 && players[0].engineType === 'hls.js', 'Shadow DOM <mux-player> auto-discovered hls.js engine');
-
-        log(`Assertions complete: ${pass} passed, ${fail} failed`, fail === 0 ? 'ok' : 'warn');
-      }
-
-      document.getElementById('btn-run-asserts').addEventListener('click', runAssertions);
-      document.getElementById('btn-sim-reset').addEventListener('click', () => {
-        mockHls._nextLevel = -1;
-        mockHls._loadLevel = -1;
-        mockHls.switchTo(4, 'simulated Patreon ABR reset to 1080p');
-      });
-      document.getElementById('btn-fullscreen').addEventListener('click', () => {
-        const shell = document.getElementById('player-shell');
-        if (!document.fullscreenElement) shell.requestFullscreen();
-        else document.exitFullscreen();
-      });
-
-      setTimeout(runAssertions, 450);
-    })();
-  </script>
-</body>
+        setTimeout(runAssertions, 450);
+      })();
+    </script>
+  </body>
 </html>

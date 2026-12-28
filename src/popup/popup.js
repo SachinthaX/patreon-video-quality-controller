@@ -8,14 +8,8 @@
   const shared = globalThis.__PQC_SHARED__;
   if (!shared) return;
 
-  const {
-    STORAGE_KEY,
-    MODES,
-    DEFAULT_SETTINGS,
-    MSG,
-    sanitizeSettings,
-    resolveDisplayQuality,
-  } = shared;
+  const { STORAGE_KEY, MODES, DEFAULT_SETTINGS, MSG, sanitizeSettings, resolveDisplayQuality } =
+    shared;
 
   const DEFAULT_GRID_HEIGHTS = [1080, 720, 480, 270];
 
@@ -83,7 +77,8 @@
     const active = tabState && tabState.activePlayer;
     const detectedTiers = active && Array.isArray(active.tiers) ? active.tiers : [];
 
-    const heights = detectedTiers.length > 0 ? detectedTiers.map((t) => t.height) : DEFAULT_GRID_HEIGHTS.slice();
+    const heights =
+      detectedTiers.length > 0 ? detectedTiers.map((t) => t.height) : DEFAULT_GRID_HEIGHTS.slice();
 
     const visibleHeights = heights.slice(0, 8);
     const cols =
@@ -97,7 +92,9 @@
     dom.qualityGrid.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
 
     const selectedHeight =
-      settings.mode === MODES.AUTO ? 0 : (active && active.resolvedTarget) || settings.preferredHeight;
+      settings.mode === MODES.AUTO
+        ? 0
+        : (active && active.resolvedTarget) || settings.preferredHeight;
 
     dom.qualityGrid.textContent = '';
 
@@ -124,7 +121,8 @@
 
     const autoBtn = document.createElement('button');
     autoBtn.type = 'button';
-    autoBtn.className = settings.mode === MODES.AUTO ? 'q-btn q-btn-auto selected' : 'q-btn q-btn-auto';
+    autoBtn.className =
+      settings.mode === MODES.AUTO ? 'q-btn q-btn-auto selected' : 'q-btn q-btn-auto';
 
     const autoLabel = document.createElement('span');
     autoLabel.className = 'q-label';
@@ -151,7 +149,8 @@
     const embedProvider = tabState && tabState.embedProvider;
 
     if (!settings.enabled) {
-      dom.liveRes.textContent = active && active.playingHeight > 0 ? active.playingHeight + 'p' : 'Off';
+      dom.liveRes.textContent =
+        active && active.playingHeight > 0 ? active.playingHeight + 'p' : 'Off';
       dom.liveState.textContent = 'Off';
       dom.liveMeta.textContent = 'Extension paused - using default Patreon quality';
     } else if (!isPatreonTab) {
@@ -175,7 +174,11 @@
     } else {
       const display = resolveDisplayQuality(active, settings);
       dom.liveRes.textContent = display.label;
-      dom.liveState.textContent = display.isSwitching ? 'Switching' : active.isPlaying ? 'Playing' : 'Ready';
+      dom.liveState.textContent = display.isSwitching
+        ? 'Switching'
+        : active.isPlaying
+          ? 'Playing'
+          : 'Ready';
 
       if (display.isSwitching && display.pendingHeight) {
         dom.liveMeta.textContent = 'Switching to ' + display.pendingHeight + 'p';
@@ -210,7 +213,9 @@
       const activeTab = tabs && tabs[0];
       if (activeTab) {
         currentTabId = activeTab.id;
-        isPatreonTab = Boolean(activeTab.url && /:\/\/([^/]*\.)?patreon\.com\b/i.test(activeTab.url));
+        isPatreonTab = Boolean(
+          activeTab.url && /:\/\/([^/]*\.)?patreon\.com\b/i.test(activeTab.url)
+        );
       }
     } catch (_) {}
 

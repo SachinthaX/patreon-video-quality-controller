@@ -1,49 +1,59 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Patreon Quality</title>
-  <link rel="stylesheet" href="popup.css">
-</head>
-<body>
-  <div class="popup" id="app">
-    <header class="topbar">
-      <h1 class="title">Patreon Quality</h1>
-      <label class="switch" title="Enable or disable extension">
-        <input type="checkbox" id="toggle-enabled" aria-label="Enable extension">
-        <span class="slider"></span>
-      </label>
-    </header>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Patreon Quality</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="popup" id="app">
+      <header class="topbar">
+        <h1 class="title">Patreon Quality</h1>
+        <label class="switch" title="Enable or disable extension">
+          <input type="checkbox" id="toggle-enabled" aria-label="Enable extension" />
+          <span class="slider"></span>
+        </label>
+      </header>
 
-    <section class="status-bar" aria-live="polite">
-      <div class="status-main">
-        <span class="status-res" id="live-res">-</span>
-        <span class="status-state" id="live-state">Standby</span>
-      </div>
-      <div class="status-sub" id="live-meta">Open a Patreon video to switch quality</div>
-    </section>
-
-    <div class="controls">
-      <section class="group">
-        <div class="group-label">Quality</div>
-        <div class="quality-grid" id="quality-grid"></div>
+      <section class="status-bar" aria-live="polite">
+        <div class="status-main">
+          <span class="status-res" id="live-res">-</span>
+          <span class="status-state" id="live-state">Standby</span>
+        </div>
+        <div class="status-sub" id="live-meta">Open a Patreon video to switch quality</div>
       </section>
+
+      <div class="controls">
+        <section class="group">
+          <div class="group-label">Quality</div>
+          <div class="quality-grid" id="quality-grid"></div>
+        </section>
+      </div>
+
+      <footer class="footer">
+        <button type="button" class="options-link" id="btn-open-options">
+          <span>Settings</span>
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <line x1="10" y1="14" x2="21" y2="3"></line>
+          </svg>
+        </button>
+      </footer>
     </div>
 
-    <footer class="footer">
-      <button type="button" class="options-link" id="btn-open-options">
-        <span>Settings</span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-          <polyline points="15 3 21 3 21 9"></polyline>
-          <line x1="10" y1="14" x2="21" y2="3"></line>
-        </svg>
-      </button>
-    </footer>
-  </div>
-
-  <script src="../shared/constants.js"></script>
-  <script src="popup.js"></script>
-</body>
+    <script src="../shared/constants.js"></script>
+    <script src="popup.js"></script>
+  </body>
 </html>

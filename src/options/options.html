@@ -1,171 +1,201 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Patreon Video Quality Controller - Settings</title>
-  <link rel="stylesheet" href="options.css">
-</head>
-<body>
-  <div class="page">
-    <header class="page-header">
-      <div class="header-inner">
-        <div>
-          <h1 class="page-title">Patreon Video Quality</h1>
-          <p class="page-subtitle">Default playback quality and player controls</p>
-        </div>
-        <div class="header-right">
-          <span class="save-status" id="save-status" aria-live="polite"></span>
-          <label class="header-toggle">
-            <span class="header-toggle-label" id="enabled-label">Enabled</span>
-            <span class="switch">
-              <input type="checkbox" id="toggle-enabled" aria-label="Enable extension">
-              <span class="slider"></span>
-            </span>
-          </label>
-        </div>
-      </div>
-    </header>
-
-    <main class="content" id="main-content">
-      <!-- Quality -->
-      <section class="section" id="section-quality">
-        <div class="section-head">
-          <h2>Quality</h2>
-          <p>Your selection applies automatically across all Patreon native videos.</p>
-        </div>
-
-        <div class="panel">
-          <div class="setting-row">
-            <div class="row-copy">
-              <label class="row-title" for="select-resolution">Default Quality</label>
-              <span class="row-desc">Choose a resolution to apply on all Patreon videos, or Auto for standard adaptive streaming.</span>
-            </div>
-            <select class="select-input" id="select-resolution">
-              <option value="0">Auto (Adaptive)</option>
-              <option value="2160">2160p (4K)</option>
-              <option value="1440">1440p</option>
-              <option value="1080">1080p</option>
-              <option value="720">720p</option>
-              <option value="540">540p</option>
-              <option value="480">480p</option>
-              <option value="360">360p</option>
-              <option value="270">270p</option>
-            </select>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Patreon Video Quality Controller - Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div class="header-inner">
+          <div>
+            <h1 class="page-title">Patreon Video Quality</h1>
+            <p class="page-subtitle">Default playback quality and player controls</p>
           </div>
-
-          <div class="divider"></div>
-
-          <label class="setting-row clickable">
-            <div class="row-copy">
-              <span class="row-title">Allow lower quality on slow connections</span>
-              <span class="row-desc">When a resolution is selected, step down automatically if your connection slows down instead of buffering. Turn off to strictly lock the selected resolution.</span>
-            </div>
-            <span class="switch">
-              <input type="checkbox" id="toggle-allow-lower">
-              <span class="slider"></span>
-            </span>
-          </label>
-        </div>
-      </section>
-
-      <!-- Switching Behavior -->
-      <section class="section" id="section-switching">
-        <div class="section-head">
-          <h2>Mid-Playback Switching</h2>
-          <p>Choose how quality changes apply while a video is already playing.</p>
-        </div>
-
-        <div class="panel">
-          <div class="radio-group" role="radiogroup" aria-label="Mid-playback switch style">
-            <label class="radio-row">
-              <input type="radio" name="switchStyle" value="smooth" id="switch-smooth">
-              <div class="radio-copy">
-                <span class="row-title">Smooth (Recommended)</span>
-                <span class="row-desc">Switches cleanly on the next 2-4 second video segment with zero playback stutter or reload.</span>
-              </div>
-            </label>
-
-            <label class="radio-row">
-              <input type="radio" name="switchStyle" value="instant" id="switch-instant">
-              <div class="radio-copy">
-                <span class="row-title">Instant</span>
-                <span class="row-desc">Flushes the buffered seconds ahead and loads the new resolution immediately.</span>
-              </div>
+          <div class="header-right">
+            <span class="save-status" id="save-status" aria-live="polite"></span>
+            <label class="header-toggle">
+              <span class="header-toggle-label" id="enabled-label">Enabled</span>
+              <span class="switch">
+                <input type="checkbox" id="toggle-enabled" aria-label="Enable extension" />
+                <span class="slider"></span>
+              </span>
             </label>
           </div>
         </div>
-      </section>
+      </header>
 
-      <!-- Player Interface -->
-      <section class="section" id="section-interface">
-        <div class="section-head">
-          <h2>Player Controls</h2>
-          <p>Customize the on-player quality menu and shortcuts.</p>
-        </div>
-
-        <div class="panel">
-          <label class="setting-row clickable">
-            <div class="row-copy">
-              <span class="row-title">Show In-Player Quality Menu</span>
-              <span class="row-desc">Displays a quality button inside Patreon video players (including fullscreen).</span>
-            </div>
-            <span class="switch">
-              <input type="checkbox" id="toggle-overlay">
-              <span class="slider"></span>
-            </span>
-          </label>
-
-          <div class="divider"></div>
-
-          <label class="setting-row clickable">
-            <div class="row-copy">
-              <span class="row-title">Auto-Hide Player Button</span>
-              <span class="row-desc">Matches Patreon's native control-bar fade during playback.</span>
-            </div>
-            <span class="switch">
-              <input type="checkbox" id="toggle-autohide">
-              <span class="slider"></span>
-            </span>
-          </label>
-
-          <div class="divider"></div>
-
-          <div class="setting-row">
-            <div class="row-copy">
-              <span class="row-title">Keyboard Shortcuts</span>
-              <span class="row-desc">Works while watching videos on patreon.com.</span>
-            </div>
-            <div class="kbd-list">
-              <span class="kbd-item"><kbd>Shift</kbd> + <kbd>Q</kbd> Toggle menu</span>
-              <span class="kbd-item"><kbd>Esc</kbd> Close</span>
-            </div>
+      <main class="content" id="main-content">
+        <!-- Quality -->
+        <section class="section" id="section-quality">
+          <div class="section-head">
+            <h2>Quality</h2>
+            <p>Your selection applies automatically across all Patreon native videos.</p>
           </div>
 
-          <div class="divider"></div>
-
-          <div class="setting-row">
-            <div class="row-copy">
-              <span class="row-title">Reset Settings</span>
-              <span class="row-desc">Restore recommended defaults (480p, Smooth switching).</span>
+          <div class="panel">
+            <div class="setting-row">
+              <div class="row-copy">
+                <label class="row-title" for="select-resolution">Default Quality</label>
+                <span class="row-desc"
+                  >Choose a resolution to apply on all Patreon videos, or Auto for standard adaptive
+                  streaming.</span
+                >
+              </div>
+              <select class="select-input" id="select-resolution">
+                <option value="0">Auto (Adaptive)</option>
+                <option value="2160">2160p (4K)</option>
+                <option value="1440">1440p</option>
+                <option value="1080">1080p</option>
+                <option value="720">720p</option>
+                <option value="540">540p</option>
+                <option value="480">480p</option>
+                <option value="360">360p</option>
+                <option value="270">270p</option>
+              </select>
             </div>
-            <button type="button" class="pill-btn" id="btn-reset-defaults">Reset to Defaults</button>
+
+            <div class="divider"></div>
+
+            <label class="setting-row clickable">
+              <div class="row-copy">
+                <span class="row-title">Allow lower quality on slow connections</span>
+                <span class="row-desc"
+                  >When a resolution is selected, step down automatically if your connection slows
+                  down instead of buffering. Turn off to strictly lock the selected
+                  resolution.</span
+                >
+              </div>
+              <span class="switch">
+                <input type="checkbox" id="toggle-allow-lower" />
+                <span class="slider"></span>
+              </span>
+            </label>
           </div>
+        </section>
+
+        <!-- Switching Behavior -->
+        <section class="section" id="section-switching">
+          <div class="section-head">
+            <h2>Mid-Playback Switching</h2>
+            <p>Choose how quality changes apply while a video is already playing.</p>
+          </div>
+
+          <div class="panel">
+            <div class="radio-group" role="radiogroup" aria-label="Mid-playback switch style">
+              <label class="radio-row">
+                <input type="radio" name="switchStyle" value="smooth" id="switch-smooth" />
+                <div class="radio-copy">
+                  <span class="row-title">Smooth (Recommended)</span>
+                  <span class="row-desc"
+                    >Switches cleanly on the next 2-4 second video segment with zero playback
+                    stutter or reload.</span
+                  >
+                </div>
+              </label>
+
+              <label class="radio-row">
+                <input type="radio" name="switchStyle" value="instant" id="switch-instant" />
+                <div class="radio-copy">
+                  <span class="row-title">Instant</span>
+                  <span class="row-desc"
+                    >Flushes the buffered seconds ahead and loads the new resolution
+                    immediately.</span
+                  >
+                </div>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Player Interface -->
+        <section class="section" id="section-interface">
+          <div class="section-head">
+            <h2>Player Controls</h2>
+            <p>Customize the on-player quality menu and shortcuts.</p>
+          </div>
+
+          <div class="panel">
+            <label class="setting-row clickable">
+              <div class="row-copy">
+                <span class="row-title">Show In-Player Quality Menu</span>
+                <span class="row-desc"
+                  >Displays a quality button inside Patreon video players (including
+                  fullscreen).</span
+                >
+              </div>
+              <span class="switch">
+                <input type="checkbox" id="toggle-overlay" />
+                <span class="slider"></span>
+              </span>
+            </label>
+
+            <div class="divider"></div>
+
+            <label class="setting-row clickable">
+              <div class="row-copy">
+                <span class="row-title">Auto-Hide Player Button</span>
+                <span class="row-desc"
+                  >Matches Patreon's native control-bar fade during playback.</span
+                >
+              </div>
+              <span class="switch">
+                <input type="checkbox" id="toggle-autohide" />
+                <span class="slider"></span>
+              </span>
+            </label>
+
+            <div class="divider"></div>
+
+            <div class="setting-row">
+              <div class="row-copy">
+                <span class="row-title">Keyboard Shortcuts</span>
+                <span class="row-desc">Works while watching videos on patreon.com.</span>
+              </div>
+              <div class="kbd-list">
+                <span class="kbd-item"><kbd>Shift</kbd> + <kbd>Q</kbd> Toggle menu</span>
+                <span class="kbd-item"><kbd>Esc</kbd> Close</span>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="setting-row">
+              <div class="row-copy">
+                <span class="row-title">Reset Settings</span>
+                <span class="row-desc">Restore recommended defaults (480p, Smooth switching).</span>
+              </div>
+              <button type="button" class="pill-btn" id="btn-reset-defaults">
+                Reset to Defaults
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="page-footer">
+        <div class="footer-left">
+          <span id="footer-version">Patreon Video Quality Controller</span>
+          <span class="footer-sep" aria-hidden="true">-</span>
+          <span
+            >Developed by
+            <a href="https://github.com/SachinthaX" target="_blank" rel="noopener noreferrer"
+              >SachinthaX</a
+            ></span
+          >
         </div>
-      </section>
-    </main>
+        <a
+          href="https://github.com/SachinthaX/patreon-video-quality-controller"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Repository</a
+        >
+      </footer>
+    </div>
 
-    <footer class="page-footer">
-      <div class="footer-left">
-        <span id="footer-version">Patreon Video Quality Controller</span>
-        <span class="footer-sep" aria-hidden="true">-</span>
-        <span>Developed by <a href="https://github.com/SachinthaX" target="_blank" rel="noopener noreferrer">SachinthaX</a></span>
-      </div>
-      <a href="https://github.com/SachinthaX/patreon-video-quality-controller" target="_blank" rel="noopener noreferrer">Repository</a>
-    </footer>
-  </div>
-
-  <script src="../shared/constants.js"></script>
-  <script src="options.js"></script>
-</body>
+    <script src="../shared/constants.js"></script>
+    <script src="options.js"></script>
+  </body>
 </html>

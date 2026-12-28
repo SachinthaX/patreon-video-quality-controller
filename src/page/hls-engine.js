@@ -205,7 +205,10 @@
               if (this.responseType === 'arraybuffer' && this.__pqcTransformedBuf !== null) {
                 return this.__pqcTransformedBuf;
               }
-              if ((this.responseType === '' || this.responseType === 'text') && this.__pqcTransformedText !== null) {
+              if (
+                (this.responseType === '' || this.responseType === 'text') &&
+                this.__pqcTransformedText !== null
+              ) {
                 return this.__pqcTransformedText;
               }
               return respDesc.get.call(this);
@@ -276,7 +279,8 @@
     const chain = collectHostChain(videoEl);
     for (const el of chain) {
       try {
-        const candidate = el._hls || el.hls || (el.media && (el.media._hls || el.media.hls || el.media.engine));
+        const candidate =
+          el._hls || el.hls || (el.media && (el.media._hls || el.media.hls || el.media.engine));
         if (candidate && looksLikeHlsInstance(candidate)) {
           return { type: 'hls.js', hls: candidate, host: el };
         }
@@ -310,7 +314,8 @@
   }
 
   function patchHlsPrototype(proto) {
-    if (!proto || patchedHlsProtos.has(proto) || typeof proto.attachMedia !== 'function') return false;
+    if (!proto || patchedHlsProtos.has(proto) || typeof proto.attachMedia !== 'function')
+      return false;
     patchedHlsProtos.add(proto);
     const origAttach = proto.attachMedia;
     proto.attachMedia = function pqcAttachMedia(mediaArg) {
@@ -362,7 +367,8 @@
       const iframes = document.querySelectorAll('iframe[src]');
       for (const frame of iframes) {
         const src = (frame.getAttribute('src') || '').toLowerCase();
-        if (src.includes('youtube.com/embed') || src.includes('youtube-nocookie.com/embed')) return 'YouTube';
+        if (src.includes('youtube.com/embed') || src.includes('youtube-nocookie.com/embed'))
+          return 'YouTube';
         if (src.includes('player.vimeo.com')) return 'Vimeo';
       }
     } catch (_) {}
@@ -431,7 +437,8 @@
         this.clearSwitchingState();
       } else if (
         this.pendingDirection === 'up' &&
-        (height >= this.pendingTargetHeight || (this.switchStartHeight > 0 && height > this.switchStartHeight))
+        (height >= this.pendingTargetHeight ||
+          (this.switchStartHeight > 0 && height > this.switchStartHeight))
       ) {
         this.clearSwitchingState();
       } else if (height === this.pendingTargetHeight) {
@@ -497,7 +504,8 @@
 
       const detected = detectFallbackEngine(this.video);
       if (detected) {
-        const isUpgrade = !this.engine || (this.engine.type !== 'hls.js' && detected.type === 'hls.js');
+        const isUpgrade =
+          !this.engine || (this.engine.type !== 'hls.js' && detected.type === 'hls.js');
         if (isUpgrade) {
           this.engine = detected;
           this.engineType = detected.type;
@@ -532,21 +540,39 @@
       const onLevelSwitched = (_evt, data) => {
         const levelIdx = data && typeof data.level === 'number' ? data.level : hls.currentLevel;
         const level = hls.levels && hls.levels[levelIdx];
-        const switchedHeight = level ? manifestApi.normalizeQualityHeight(level.width, level.height) : 0;
+        const switchedHeight = level
+          ? manifestApi.normalizeQualityHeight(level.width, level.height)
+          : 0;
 
         this.checkSwitchComplete(switchedHeight);
 
         const policy = this.getEffectivePolicy();
-        if (!this.applyingLock && settings.enabled && policy.mode !== MODES.AUTO && policy.preferredHeight > 0) {
+        if (
+          !this.applyingLock &&
+          settings.enabled &&
+          policy.mode !== MODES.AUTO &&
+          policy.preferredHeight > 0
+        ) {
           const tiers = this.getAvailableTiers();
           const resolved = manifestApi.resolveTargetHeight(
             tiers.map((t) => t.height),
             policy.preferredHeight,
             policy.mode
           );
-          if (policy.mode === MODES.LOCK && resolved && switchedHeight && switchedHeight !== resolved && hls.autoLevelEnabled) {
+          if (
+            policy.mode === MODES.LOCK &&
+            resolved &&
+            switchedHeight &&
+            switchedHeight !== resolved &&
+            hls.autoLevelEnabled
+          ) {
             this.applyQualityPolicy(false);
-          } else if (policy.mode === MODES.CAP && resolved && switchedHeight && switchedHeight > resolved) {
+          } else if (
+            policy.mode === MODES.CAP &&
+            resolved &&
+            switchedHeight &&
+            switchedHeight > resolved
+          ) {
             this.applyQualityPolicy(false);
           }
         }
@@ -563,18 +589,27 @@
     }
 
     attachRenditionsListeners(renditions) {
-      if (this.renditionsBound || !renditions || typeof renditions.addEventListener !== 'function') return;
+      if (this.renditionsBound || !renditions || typeof renditions.addEventListener !== 'function')
+        return;
       this.renditionsBound = true;
       const opts = this.abortCtrl ? { signal: this.abortCtrl.signal } : undefined;
       try {
-        renditions.addEventListener('addrendition', () => {
-          this.applyQualityPolicy(false);
-          emitChange('renditions-updated', this);
-        }, opts);
-        renditions.addEventListener('change', () => {
-          this.clearSwitchingState();
-          emitChange('rendition-changed', this);
-        }, opts);
+        renditions.addEventListener(
+          'addrendition',
+          () => {
+            this.applyQualityPolicy(false);
+            emitChange('renditions-updated', this);
+          },
+          opts
+        );
+        renditions.addEventListener(
+          'change',
+          () => {
+            this.clearSwitchingState();
+            emitChange('rendition-changed', this);
+          },
+          opts
+        );
       } catch (_) {}
     }
 
@@ -582,27 +617,43 @@
       const v = this.video;
       const opts = this.abortCtrl ? { signal: this.abortCtrl.signal } : undefined;
 
-      v.addEventListener('play', () => {
-        activePlayerId = this.id;
-        this.tryDiscoverEngine();
-        this.applyQualityPolicy(false);
-        emitChange('play', this);
-      }, opts);
+      v.addEventListener(
+        'play',
+        () => {
+          activePlayerId = this.id;
+          this.tryDiscoverEngine();
+          this.applyQualityPolicy(false);
+          emitChange('play', this);
+        },
+        opts
+      );
 
-      v.addEventListener('pause', () => {
-        emitChange('pause', this);
-      }, opts);
+      v.addEventListener(
+        'pause',
+        () => {
+          emitChange('pause', this);
+        },
+        opts
+      );
 
-      v.addEventListener('loadedmetadata', () => {
-        this.tryDiscoverEngine();
-        this.applyQualityPolicy(false);
-        emitChange('loadedmetadata', this);
-      }, opts);
+      v.addEventListener(
+        'loadedmetadata',
+        () => {
+          this.tryDiscoverEngine();
+          this.applyQualityPolicy(false);
+          emitChange('loadedmetadata', this);
+        },
+        opts
+      );
 
-      v.addEventListener('resize', () => {
-        this.checkSwitchComplete(this.getPlayingHeight());
-        emitChange('video-resize', this);
-      }, opts);
+      v.addEventListener(
+        'resize',
+        () => {
+          this.checkSwitchComplete(this.getPlayingHeight());
+          emitChange('video-resize', this);
+        },
+        opts
+      );
     }
 
     getAvailableTiers() {
@@ -615,7 +666,12 @@
           const bitrate = lvl.bitrate || (lvl.attrs && parseInt(lvl.attrs.BANDWIDTH, 10)) || 0;
           const existing = tierMap.get(height);
           if (!existing || bitrate > existing.bandwidth) {
-            tierMap.set(height, { height, width: lvl.width || 0, bandwidth: bitrate, levelIndex: index });
+            tierMap.set(height, {
+              height,
+              width: lvl.width || 0,
+              bandwidth: bitrate,
+              levelIndex: index,
+            });
           }
         });
       } else if (this.engine && this.engine.type === 'videoRenditions' && this.engine.renditions) {
@@ -701,7 +757,10 @@
             if (capIdx >= 0) {
               let cappingSafe = true;
               for (let i = 0; i <= capIdx; i++) {
-                const lh = manifestApi.normalizeQualityHeight(hls.levels[i].width, hls.levels[i].height);
+                const lh = manifestApi.normalizeQualityHeight(
+                  hls.levels[i].width,
+                  hls.levels[i].height
+                );
                 if (lh > resolvedHeight) {
                   cappingSafe = false;
                   break;
@@ -712,7 +771,9 @@
               if (cappingSafe) {
                 hls.autoLevelCapping = capIdx;
                 if (hls.currentLevel === -1 && 'startLevel' in hls) {
-                  try { hls.startLevel = capIdx; } catch (_) {}
+                  try {
+                    hls.startLevel = capIdx;
+                  } catch (_) {}
                 }
                 const needsSwitch = Boolean(playingH && playingH !== resolvedHeight);
                 if (needsSwitch && policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) {
@@ -749,11 +810,15 @@
             if (targetIdx >= 0) {
               hls.autoLevelCapping = -1;
               if (hls.currentLevel === -1 && 'startLevel' in hls) {
-                try { hls.startLevel = targetIdx; } catch (_) {}
+                try {
+                  hls.startLevel = targetIdx;
+                } catch (_) {}
               }
               const playingH = this.getPlayingHeight();
               const alreadyPinned =
-                !hls.autoLevelEnabled && hls.currentLevel === targetIdx && hls.nextLevel === targetIdx;
+                !hls.autoLevelEnabled &&
+                hls.currentLevel === targetIdx &&
+                hls.nextLevel === targetIdx;
 
               if (!alreadyPinned) {
                 if (policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) {
@@ -839,9 +904,15 @@
         this.switchClearTimer = null;
       }
       if (this.abortCtrl) {
-        try { this.abortCtrl.abort(); } catch (_) {}
+        try {
+          this.abortCtrl.abort();
+        } catch (_) {}
       }
-      if (this.hlsHandlers && this.hlsHandlers.hls && typeof this.hlsHandlers.hls.off === 'function') {
+      if (
+        this.hlsHandlers &&
+        this.hlsHandlers.hls &&
+        typeof this.hlsHandlers.hls.off === 'function'
+      ) {
         try {
           const { hls, onManifestParsed, onLevelSwitched } = this.hlsHandlers;
           hls.off('hlsManifestParsed', onManifestParsed);

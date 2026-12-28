@@ -274,7 +274,11 @@
         try {
           const hr = host.getBoundingClientRect();
           const pr = parent.getBoundingClientRect();
-          if (hr.height > 0 && Math.abs(pr.height - hr.height) <= 24 && Math.abs(pr.width - hr.width) <= 24) {
+          if (
+            hr.height > 0 &&
+            Math.abs(pr.height - hr.height) <= 24 &&
+            Math.abs(pr.width - hr.width) <= 24
+          ) {
             return parent;
           }
         } catch (_) {}
@@ -461,7 +465,9 @@
       const scope = this.session.host || this.normalContainer;
       if (!scope || !scope.querySelector) return null;
       try {
-        return scope.querySelector('.controls-container, [class*="controlsContainer"], [class*="controlsLayer"]');
+        return scope.querySelector(
+          '.controls-container, [class*="controlsContainer"], [class*="controlsLayer"]'
+        );
       } catch (_) {
         return null;
       }
@@ -620,7 +626,12 @@
         return;
       }
 
-      if (!cfg.autoHideOverlay || this.isOpen || this.isHovering || (this.session.video && this.session.video.paused)) {
+      if (
+        !cfg.autoHideOverlay ||
+        this.isOpen ||
+        this.isHovering ||
+        (this.session.video && this.session.video.paused)
+      ) {
         this.anchorEl.classList.add('is-visible');
         this.anchorEl.classList.remove('is-hidden');
       }
@@ -727,18 +738,23 @@
           ? snap.tiers
           : QUALITY_PRESETS.filter((h) => h <= 1080).map((h) => ({ height: h }));
 
-      const selectedHeight = snap.policyMode === MODES.AUTO ? 0 : snap.resolvedTarget || snap.preferredHeight;
+      const selectedHeight =
+        snap.policyMode === MODES.AUTO ? 0 : snap.resolvedTarget || snap.preferredHeight;
 
       for (const tier of tiers) {
         const isSelected = snap.policyMode !== MODES.AUTO && tier.height === selectedHeight;
         list.appendChild(
-          this.buildMenuItem(tier.height + 'p', isSelected, () => this.handleSelectHeight(tier.height))
+          this.buildMenuItem(tier.height + 'p', isSelected, () =>
+            this.handleSelectHeight(tier.height)
+          )
         );
       }
 
       const autoLabel = snap.playingHeight > 0 ? 'Auto (' + snap.playingHeight + 'p)' : 'Auto';
       list.appendChild(
-        this.buildMenuItem(autoLabel, snap.policyMode === MODES.AUTO, () => this.handleSelectHeight(0))
+        this.buildMenuItem(autoLabel, snap.policyMode === MODES.AUTO, () =>
+          this.handleSelectHeight(0)
+        )
       );
       this.menuEl.appendChild(list);
     }

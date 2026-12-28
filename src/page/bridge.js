@@ -181,7 +181,12 @@
   });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!sender || sender.id !== chrome.runtime.id || !message || typeof message.type !== 'string') {
+    if (
+      !sender ||
+      sender.id !== chrome.runtime.id ||
+      !message ||
+      typeof message.type !== 'string'
+    ) {
       return false;
     }
 

@@ -13,12 +13,12 @@
 
   const MODES = Object.freeze({
     AUTO: 'auto', // Standard adaptive bitrate
-    CAP: 'cap',   // Data-saver ceiling: never exceed preferredHeight, may drop lower
+    CAP: 'cap', // Data-saver ceiling: never exceed preferredHeight, may drop lower
     LOCK: 'lock', // Hard-lock: strictly pin to preferredHeight (nearest available)
   });
 
   const SWITCH_STYLES = Object.freeze({
-    SMOOTH: 'smooth',   // hls.nextLevel: switches on next segment boundary, zero stutter
+    SMOOTH: 'smooth', // hls.nextLevel: switches on next segment boundary, zero stutter
     INSTANT: 'instant', // hls.currentLevel: flushes forward buffer for immediate switch
   });
 
@@ -26,12 +26,12 @@
 
   const DEFAULT_SETTINGS = Object.freeze({
     mode: MODES.CAP,
-    preferredHeight: 480,      // Target resolution in pixels (e.g. 480 -> 480p); 0 = Auto
-    allowLowerQuality: true,   // When a resolution is selected: true = Max Cap, false = Strict Lock
+    preferredHeight: 480, // Target resolution in pixels (e.g. 480 -> 480p); 0 = Auto
+    allowLowerQuality: true, // When a resolution is selected: true = Max Cap, false = Strict Lock
     switchStyle: SWITCH_STYLES.SMOOTH,
-    showPlayerOverlay: true,   // In-player quality button on Patreon videos
-    autoHideOverlay: true,     // Fade player button when cursor leaves player
-    enabled: true,             // Master extension toggle
+    showPlayerOverlay: true, // In-player quality button on Patreon videos
+    autoHideOverlay: true, // Fade player button when cursor leaves player
+    enabled: true, // Master extension toggle
   });
 
   const MSG = Object.freeze({
@@ -109,8 +109,8 @@
         label: playerSnapshot.playingHeight + 'p',
         isSwitching: Boolean(
           playerSnapshot.isSwitching &&
-            playerSnapshot.pendingTargetHeight > 0 &&
-            playerSnapshot.pendingTargetHeight !== playerSnapshot.playingHeight
+          playerSnapshot.pendingTargetHeight > 0 &&
+          playerSnapshot.pendingTargetHeight !== playerSnapshot.playingHeight
         ),
         pendingHeight: playerSnapshot.pendingTargetHeight || 0,
       };
@@ -118,7 +118,10 @@
 
     const fallbackHeight =
       (playerSnapshot && playerSnapshot.resolvedTarget > 0 && playerSnapshot.resolvedTarget) ||
-      (settings && settings.enabled !== false && settings.mode !== MODES.AUTO && settings.preferredHeight > 0
+      (settings &&
+      settings.enabled !== false &&
+      settings.mode !== MODES.AUTO &&
+      settings.preferredHeight > 0
         ? settings.preferredHeight
         : 0);
 

@@ -86,7 +86,8 @@
 
     dom.toggleAllowLower.addEventListener('change', () => {
       const allowLowerQuality = dom.toggleAllowLower.checked;
-      const mode = settings.mode === MODES.AUTO ? MODES.AUTO : allowLowerQuality ? MODES.CAP : MODES.LOCK;
+      const mode =
+        settings.mode === MODES.AUTO ? MODES.AUTO : allowLowerQuality ? MODES.CAP : MODES.LOCK;
       savePatch({ allowLowerQuality, mode });
     });
 
