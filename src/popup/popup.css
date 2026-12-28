@@ -218,11 +218,18 @@ body {
     color 0.12s ease;
 }
 
-.q-btn:hover,
-.q-btn:focus-visible {
+.q-btn:hover {
   background: var(--surface-hover);
   border-color: var(--border-strong);
-  outline: none;
+}
+
+.q-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.q-btn:active {
+  transform: scale(0.98);
 }
 
 .q-btn.selected {
@@ -283,9 +290,20 @@ body {
     border-color 0.12s ease;
 }
 
-.options-link:hover,
-.options-link:focus-visible {
+.options-link:hover {
   background: var(--surface-hover);
   border-color: var(--border-strong);
-  outline: none;
+}
+
+.options-link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
 }

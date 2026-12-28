@@ -8,8 +8,15 @@
   const shared = globalThis.__PQC_SHARED__;
   if (!shared) return;
 
-  const { STORAGE_KEY, MODES, DEFAULT_SETTINGS, MSG, sanitizeSettings, resolveDisplayQuality } =
-    shared;
+  const {
+    STORAGE_KEY,
+    MODES,
+    DEFAULT_SETTINGS,
+    MSG,
+    sanitizeSettings,
+    formatQualityLabel,
+    resolveDisplayQuality,
+  } = shared;
 
   const DEFAULT_GRID_HEIGHTS = [1080, 720, 480, 270];
 
@@ -36,6 +43,40 @@
       chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html') });
     }
     window.close();
+  }
+
+  async function selectQuality(mode, preferredHeight) {
+    settings = sanitizeSettings(
+      Object.assign({}, settings, { mode, preferredHeight, enabled: true })
+    );
+    if (tabState && tabState.activePlayer) {
+      tabState = Object.assign({}, tabState, {
+        activePlayer: Object.assign({}, tabState.activePlayer, {
+          policyMode: settings.mode,
+          preferredHeight: settings.preferredHeight,
+          resolvedTarget: settings.mode === MODES.AUTO ? 0 : settings.preferredHeight,
+        }),
+      });
+    }
+    render();
+
+    if (isPatreonTab && typeof currentTabId === 'number') {
+      try {
+        const resp = await chrome.tabs.sendMessage(currentTabId, {
+          type: MSG.SET_TAB_QUALITY,
+          mode: settings.mode,
+          preferredHeight: settings.preferredHeight,
+        });
+        if (resp && resp.ok) {
+          setTimeout(refreshTabState, 120);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    try {
+      await chrome.storage.sync.set({ [STORAGE_KEY]: settings });
+    } catch (_) {}
   }
 
   async function saveSettingsPatch(patch) {
@@ -77,52 +118,57 @@
     const active = tabState && tabState.activePlayer;
     const detectedTiers = active && Array.isArray(active.tiers) ? active.tiers : [];
 
-    const heights =
-      detectedTiers.length > 0 ? detectedTiers.map((t) => t.height) : DEFAULT_GRID_HEIGHTS.slice();
+    const tiers =
+      detectedTiers.length > 0
+        ? detectedTiers
+        : DEFAULT_GRID_HEIGHTS.map((h) => ({ height: h, frameRate: 0 }));
 
-    const visibleHeights = heights.slice(0, 8);
+    const visibleTiers = tiers.slice(0, 8);
     const cols =
-      visibleHeights.length <= 2
-        ? Math.max(visibleHeights.length, 1)
-        : visibleHeights.length === 3 || visibleHeights.length === 6
+      visibleTiers.length <= 2
+        ? Math.max(visibleTiers.length, 1)
+        : visibleTiers.length === 3 || visibleTiers.length === 6
           ? 3
-          : visibleHeights.length === 5
+          : visibleTiers.length === 5
             ? 5
             : 4;
     dom.qualityGrid.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
 
+    const effectiveMode = active && active.policyMode ? active.policyMode : settings.mode;
     const selectedHeight =
-      settings.mode === MODES.AUTO
+      effectiveMode === MODES.AUTO
         ? 0
-        : (active && active.resolvedTarget) || settings.preferredHeight;
+        : (active && (active.resolvedTarget || active.preferredHeight)) || settings.preferredHeight;
 
     dom.qualityGrid.textContent = '';
 
-    for (const height of visibleHeights) {
+    for (const tier of visibleTiers) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'q-btn';
 
-      const isSelected = settings.mode !== MODES.AUTO && selectedHeight === height;
+      const isSelected = effectiveMode !== MODES.AUTO && selectedHeight === tier.height;
       if (isSelected) btn.classList.add('selected');
+      btn.setAttribute('aria-pressed', String(isSelected));
 
       const labelEl = document.createElement('span');
       labelEl.className = 'q-label';
-      labelEl.textContent = height + 'p';
+      labelEl.textContent = formatQualityLabel(tier.height, tier.frameRate);
       btn.appendChild(labelEl);
 
       btn.addEventListener('click', () => {
         const nextMode = settings.allowLowerQuality ? MODES.CAP : MODES.LOCK;
-        saveSettingsPatch({ mode: nextMode, preferredHeight: height, enabled: true });
+        selectQuality(nextMode, tier.height);
       });
 
       dom.qualityGrid.appendChild(btn);
     }
 
+    const isAutoSelected = effectiveMode === MODES.AUTO;
     const autoBtn = document.createElement('button');
     autoBtn.type = 'button';
-    autoBtn.className =
-      settings.mode === MODES.AUTO ? 'q-btn q-btn-auto selected' : 'q-btn q-btn-auto';
+    autoBtn.className = isAutoSelected ? 'q-btn q-btn-auto selected' : 'q-btn q-btn-auto';
+    autoBtn.setAttribute('aria-pressed', String(isAutoSelected));
 
     const autoLabel = document.createElement('span');
     autoLabel.className = 'q-label';
@@ -135,7 +181,7 @@
     autoBtn.appendChild(autoSub);
 
     autoBtn.addEventListener('click', () => {
-      saveSettingsPatch({ mode: MODES.AUTO, preferredHeight: 0, enabled: true });
+      selectQuality(MODES.AUTO, 0);
     });
 
     dom.qualityGrid.appendChild(autoBtn);
