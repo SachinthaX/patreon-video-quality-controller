@@ -20,6 +20,7 @@
     SETTINGS_UPDATE: 'PQC_SETTINGS_UPDATE',
     STATE_UPDATE: 'PQC_STATE_UPDATE',
     UPDATE_SETTINGS: 'PQC_UPDATE_SETTINGS',
+    SET_TAB_QUALITY: 'PQC_SET_TAB_QUALITY',
     PING_STATE: 'PQC_PING_STATE',
     GET_TAB_STATE: 'PQC_GET_TAB_STATE',
     REPORT_STATE: 'PQC_REPORT_STATE',
@@ -77,6 +78,7 @@
   }
 
   let currentSettings = Object.assign({}, DEFAULT_SETTINGS);
+  let hasLoadedInitialSync = false;
   let lastState = null;
   let pendingPingResolvers = [];
 
@@ -115,6 +117,7 @@
     } catch (_) {
       currentSettings = sanitizeSettings(DEFAULT_SETTINGS);
     }
+    hasLoadedInitialSync = true;
     mirrorToLocalCache(currentSettings);
     postToMain(MSG.SETTINGS_UPDATE, currentSettings);
   }
@@ -133,7 +136,9 @@
     const { type, payload } = event.data;
 
     if (type === MSG.REQUEST_SETTINGS) {
-      postToMain(MSG.SETTINGS_UPDATE, currentSettings);
+      if (hasLoadedInitialSync) {
+        postToMain(MSG.SETTINGS_UPDATE, currentSettings);
+      }
       return;
     }
 
@@ -187,6 +192,29 @@
       !message ||
       typeof message.type !== 'string'
     ) {
+      return false;
+    }
+
+    if (message.type === MSG.SET_TAB_QUALITY) {
+      const next = sanitizeSettings(
+        Object.assign({}, currentSettings, {
+          mode: message.mode,
+          preferredHeight: message.preferredHeight,
+          enabled: true,
+        })
+      );
+      currentSettings = next;
+      mirrorToLocalCache(next);
+      postToMain(MSG.SET_TAB_QUALITY, {
+        mode: next.mode,
+        preferredHeight: next.preferredHeight,
+      });
+      if (isContextValid()) {
+        try {
+          chrome.storage.sync.set({ [STORAGE_KEY]: next }).catch(() => {});
+        } catch (_) {}
+      }
+      sendResponse({ ok: true, settings: next });
       return false;
     }
 

@@ -10,7 +10,7 @@
   if (!shared || !engine || root.__PQC_UI_LOADED__) return;
   root.__PQC_UI_LOADED__ = true;
 
-  const { MODES, QUALITY_PRESETS, resolveDisplayQuality } = shared;
+  const { MODES, QUALITY_PRESETS, formatQualityLabel, resolveDisplayQuality } = shared;
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const OVERLAY_CSS = `
@@ -207,6 +207,16 @@
       color: #ffffff;
       flex-shrink: 0;
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pqc-anchor,
+      .pqc-trigger,
+      .pqc-icon,
+      .pqc-menu,
+      .pqc-item {
+        transition-duration: 0.01ms !important;
+      }
+    }
   `;
 
   function createSvg(className, viewBox, children) {
@@ -401,6 +411,18 @@
         this.toggleMenu();
       });
 
+      this.triggerBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.setOpen(true, { focusMenu: true });
+        }
+      });
+
+      this.menuEl.addEventListener('keydown', (e) => {
+        this.handleMenuKeydown(e);
+      });
+
       this.onDocClick = (e) => {
         if (!this.isOpen) return;
         const path = e.composedPath ? e.composedPath() : [];
@@ -466,7 +488,7 @@
       if (!scope || !scope.querySelector) return null;
       try {
         return scope.querySelector(
-          '.controls-container, [class*="controlsContainer"], [class*="controlsLayer"]'
+          '.controls-container, [class*="controlsContainer"], [class*="controlsLayer"], [data-tag*="controls"], [aria-label*="video controls" i]'
         );
       } catch (_) {
         return null;
@@ -637,7 +659,57 @@
       }
     }
 
-    setOpen(open) {
+    focusMenuItem(index) {
+      const items = Array.from(this.menuEl.querySelectorAll('.pqc-item'));
+      if (items.length === 0) return;
+      const wrapped = ((index % items.length) + items.length) % items.length;
+      try {
+        items[wrapped].focus();
+      } catch (_) {}
+    }
+
+    focusActiveMenuItem() {
+      const items = Array.from(this.menuEl.querySelectorAll('.pqc-item'));
+      if (items.length === 0) return;
+      const selectedIdx = items.findIndex((el) => el.classList.contains('selected'));
+      this.focusMenuItem(selectedIdx >= 0 ? selectedIdx : 0);
+    }
+
+    handleMenuKeydown(e) {
+      if (!this.isOpen) return;
+      const items = Array.from(this.menuEl.querySelectorAll('.pqc-item'));
+      if (items.length === 0) return;
+
+      const activeEl = this.shadow.activeElement;
+      const curIdx = items.indexOf(activeEl);
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.focusMenuItem(curIdx >= 0 ? curIdx + 1 : 0);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.focusMenuItem(curIdx >= 0 ? curIdx - 1 : items.length - 1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.focusMenuItem(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.focusMenuItem(items.length - 1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.setOpen(false, { restoreFocus: true });
+      } else if (e.key === 'Tab') {
+        this.setOpen(false);
+      }
+    }
+
+    setOpen(open, options) {
+      const opts = options || {};
       this.isOpen = Boolean(open);
       this.anchorEl.classList.toggle('is-open', this.isOpen);
       this.triggerBtn.setAttribute('aria-expanded', String(this.isOpen));
@@ -646,16 +718,24 @@
           this.revealTemporarily();
         }
         this.render();
+        if (opts.focusMenu) {
+          this.focusActiveMenuItem();
+        }
       } else {
         this.scheduleAutoHide();
+        if (opts.restoreFocus) {
+          try {
+            this.triggerBtn.focus();
+          } catch (_) {}
+        }
       }
     }
 
-    toggleMenu() {
-      this.setOpen(!this.isOpen);
+    toggleMenu(options) {
+      this.setOpen(!this.isOpen, options);
     }
 
-    handleSelectHeight(height) {
+    handleSelectHeight(height, viaKeyboard) {
       if (height === 0) {
         engine.setPlayerQuality(this.session, MODES.AUTO, 0);
       } else {
@@ -663,7 +743,7 @@
         const nextMode = cfg.allowLowerQuality ? MODES.CAP : MODES.LOCK;
         engine.setPlayerQuality(this.session, nextMode, height);
       }
-      this.setOpen(false);
+      this.setOpen(false, { restoreFocus: Boolean(viaKeyboard) });
     }
 
     renderTrigger(snap) {
@@ -705,12 +785,15 @@
       btn.appendChild(left);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        onClick();
+        onClick(e.detail === 0);
       });
       return btn;
     }
 
     renderMenu(snap) {
+      const prevItems = Array.from(this.menuEl.querySelectorAll('.pqc-item'));
+      const prevFocusedIdx = prevItems.indexOf(this.shadow.activeElement);
+
       this.menuEl.textContent = '';
 
       const header = document.createElement('div');
@@ -744,19 +827,28 @@
       for (const tier of tiers) {
         const isSelected = snap.policyMode !== MODES.AUTO && tier.height === selectedHeight;
         list.appendChild(
-          this.buildMenuItem(tier.height + 'p', isSelected, () =>
-            this.handleSelectHeight(tier.height)
+          this.buildMenuItem(
+            formatQualityLabel(tier.height, tier.frameRate),
+            isSelected,
+            (viaKeyboard) => this.handleSelectHeight(tier.height, viaKeyboard)
           )
         );
       }
 
-      const autoLabel = snap.playingHeight > 0 ? 'Auto (' + snap.playingHeight + 'p)' : 'Auto';
+      const autoLabel =
+        snap.playingHeight > 0
+          ? 'Auto (' + formatQualityLabel(snap.playingHeight, snap.playingFrameRate) + ')'
+          : 'Auto';
       list.appendChild(
-        this.buildMenuItem(autoLabel, snap.policyMode === MODES.AUTO, () =>
-          this.handleSelectHeight(0)
+        this.buildMenuItem(autoLabel, snap.policyMode === MODES.AUTO, (viaKeyboard) =>
+          this.handleSelectHeight(0, viaKeyboard)
         )
       );
       this.menuEl.appendChild(list);
+
+      if (prevFocusedIdx >= 0) {
+        this.focusMenuItem(prevFocusedIdx);
+      }
     }
 
     render() {
@@ -826,20 +918,45 @@
 
     if (e.key === 'Escape') {
       for (const overlay of overlays.values()) {
-        if (overlay.isOpen) overlay.setOpen(false);
+        if (overlay.isOpen) overlay.setOpen(false, { restoreFocus: true });
       }
       return;
     }
 
     if (e.shiftKey && (e.key === 'Q' || e.key === 'q')) {
       const players = engine.getPlayers();
-      const targetSession = players.find((s) => s.video && !s.video.paused) || players[0];
-      if (targetSession) {
-        const overlay = overlays.get(targetSession.id);
-        if (overlay) {
-          e.preventDefault();
-          overlay.toggleMenu();
+      let targetOverlay = null;
+      for (const ov of overlays.values()) {
+        if (ov.isOpen) {
+          targetOverlay = ov;
+          break;
         }
+      }
+      if (!targetOverlay) {
+        const inModal = players.find(
+          (s) =>
+            s.video && s.video.closest && s.video.closest('[role="dialog"], [aria-modal="true"]')
+        );
+        const playing = players.find((s) => s.video && !s.video.paused);
+        const hovered = players.find((s) => {
+          const ov = overlays.get(s.id);
+          return ov && (ov.isHovering || ov.isHoveringAnchor);
+        });
+        const visible = players.find((s) => {
+          if (!s.video) return false;
+          try {
+            const r = s.video.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < (root.innerHeight || 720);
+          } catch (_) {
+            return false;
+          }
+        });
+        const targetSession = playing || inModal || hovered || visible || players[0];
+        if (targetSession) targetOverlay = overlays.get(targetSession.id) || null;
+      }
+      if (targetOverlay) {
+        e.preventDefault();
+        targetOverlay.toggleMenu({ focusMenu: true, restoreFocus: true });
       }
     }
   });
