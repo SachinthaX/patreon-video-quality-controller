@@ -40,6 +40,7 @@
     SETTINGS_UPDATE: 'PQC_SETTINGS_UPDATE',
     STATE_UPDATE: 'PQC_STATE_UPDATE',
     UPDATE_SETTINGS: 'PQC_UPDATE_SETTINGS',
+    SET_TAB_QUALITY: 'PQC_SET_TAB_QUALITY',
     PING_STATE: 'PQC_PING_STATE',
 
     // Extension runtime messages (ISOLATED / Popup <-> Background)
@@ -98,6 +99,13 @@
     };
   }
 
+  function formatQualityLabel(height, frameRate) {
+    const h = Number(height) || 0;
+    if (h <= 0) return 'Auto';
+    const fps = Number(frameRate) || 0;
+    return fps >= 50 ? h + 'p60' : h + 'p';
+  }
+
   /**
    * Canonical display quality shared across the in-player pill and popup.
    * Always returns the single active quality so both surfaces display the exact same value.
@@ -106,7 +114,7 @@
     if (playerSnapshot && playerSnapshot.playingHeight > 0) {
       return {
         height: playerSnapshot.playingHeight,
-        label: playerSnapshot.playingHeight + 'p',
+        label: formatQualityLabel(playerSnapshot.playingHeight, playerSnapshot.playingFrameRate),
         isSwitching: Boolean(
           playerSnapshot.isSwitching &&
           playerSnapshot.pendingTargetHeight > 0 &&
@@ -127,7 +135,7 @@
 
     return {
       height: fallbackHeight,
-      label: fallbackHeight > 0 ? fallbackHeight + 'p' : 'Auto',
+      label: formatQualityLabel(fallbackHeight, 0),
       isSwitching: false,
       pendingHeight: 0,
     };
@@ -143,6 +151,7 @@
     DEFAULT_SETTINGS,
     MSG,
     sanitizeSettings,
+    formatQualityLabel,
     resolveDisplayQuality,
   });
 

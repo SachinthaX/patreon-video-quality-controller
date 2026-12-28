@@ -76,6 +76,7 @@
         }
 
         const bandwidth = parseInt(attrs.BANDWIDTH, 10) || 0;
+        const frameRate = parseFloat(attrs['FRAME-RATE']) || 0;
         const qualityHeight = normalizeQualityHeight(width, height);
 
         const blockLines = [line];
@@ -96,6 +97,7 @@
           height,
           qualityHeight,
           bandwidth,
+          frameRate,
           lines: blockLines,
         });
 
@@ -118,6 +120,7 @@
           height: q,
           width: v.width,
           bandwidth: v.bandwidth,
+          frameRate: v.frameRate || 0,
         });
       }
     }

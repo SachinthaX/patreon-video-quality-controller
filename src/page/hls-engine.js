@@ -39,7 +39,21 @@
   }
 
   let settings = readCachedSettings();
+  // Per-tab YouTube-style quality isolation: once a tab loads or picks a quality, other tabs
+  // changing quality will not yank this tab's active playback, while global preferences
+  // (enabled, allowLowerQuality, switchStyle, overlay toggles) still sync across all tabs.
+  let tabQuality = null;
+  let userSetTabQuality = false;
+  let hasHydratedInitialSync = false;
   let latestManifest = null;
+
+  function getTabEffectiveSettings() {
+    if (!tabQuality) return settings;
+    return Object.assign({}, settings, {
+      mode: tabQuality.mode,
+      preferredHeight: tabQuality.preferredHeight,
+    });
+  }
 
   const playerMap = new Map();
   let playerIdSeq = 1;
@@ -102,7 +116,7 @@
     if (!manifestApi.isMasterPlaylist(text)) {
       return { text, modified: false };
     }
-    const result = manifestApi.transformMasterPlaylist(text, settings, url);
+    const result = manifestApi.transformMasterPlaylist(text, getTabEffectiveSettings(), url);
     if (result.parsed) {
       registerParsedManifest(result.parsed, url);
     }
@@ -293,6 +307,7 @@
   }
 
   const capturedHlsInstances = new WeakMap();
+  const boundHlsInstances = new WeakSet();
   const discoveredHlsPool = new Set();
   const patchedHlsProtos = new WeakSet();
 
@@ -302,6 +317,7 @@
     const targetMedia = media || hls._media || hls.media || null;
     if (targetMedia && targetMedia.tagName === 'VIDEO') {
       capturedHlsInstances.set(targetMedia, hls);
+      boundHlsInstances.add(hls);
       let session = playerMap.get(targetMedia);
       if (!session) {
         session = new PlayerSession(targetMedia);
@@ -317,6 +333,7 @@
     if (!proto || patchedHlsProtos.has(proto) || typeof proto.attachMedia !== 'function')
       return false;
     patchedHlsProtos.add(proto);
+
     const origAttach = proto.attachMedia;
     proto.attachMedia = function pqcAttachMedia(mediaArg) {
       const mediaEl = mediaArg && 'media' in mediaArg ? mediaArg.media : mediaArg;
@@ -326,6 +343,38 @@
       } catch (_) {}
       return result;
     };
+
+    // Clean up pool/weakset when Patreon destroys an old Hls instance (e.g. React remount / modal swap)
+    if (typeof proto.destroy === 'function') {
+      const origDestroy = proto.destroy;
+      proto.destroy = function pqcDestroyHook() {
+        try {
+          discoveredHlsPool.delete(this);
+          boundHlsInstances.delete(this);
+        } catch (_) {}
+        return origDestroy.apply(this, arguments);
+      };
+    }
+
+    // Also catch any pre-existing Hls instances (e.g. first card on /feed) whose attachMedia
+    // ran before Function.prototype.bind fired and patched Hls.prototype.
+    for (const methodName of ['loadSource', 'startLoad', 'trigger', 'emit']) {
+      if (typeof proto[methodName] === 'function') {
+        const origMethod = proto[methodName];
+        proto[methodName] = function pqcCaptureHook() {
+          if (!boundHlsInstances.has(this)) {
+            try {
+              const m = this._media || this.media;
+              if (m && m.tagName === 'VIDEO') {
+                registerCapturedHls(this, m);
+              }
+            } catch (_) {}
+          }
+          return origMethod.apply(this, arguments);
+        };
+      }
+    }
+
     return true;
   }
 
@@ -394,6 +443,8 @@
       this.pendingDirection = null;
       this.switchStartHeight = 0;
       this.switchClearTimer = null;
+      this.pendingPausedRefresh = false;
+      this.restoreCapAbrAfterSwitch = false;
       this.isSwitching = false;
       this.applyingLock = false;
       this.destroyed = false;
@@ -446,14 +497,30 @@
       }
     }
 
+    nudgePausedPreview() {
+      if (!this.pendingPausedRefresh) return;
+      this.pendingPausedRefresh = false;
+      try {
+        if (
+          this.video &&
+          this.video.paused &&
+          this.video.readyState >= 2 &&
+          Number.isFinite(this.video.currentTime)
+        ) {
+          this.video.currentTime = this.video.currentTime;
+        }
+      } catch (_) {}
+    }
+
     getEffectivePolicy() {
       if (!settings.enabled) {
         return { mode: MODES.AUTO, preferredHeight: 0, switchStyle: settings.switchStyle };
       }
+      const eff = getTabEffectiveSettings();
       return {
-        mode: settings.mode,
-        preferredHeight: settings.preferredHeight,
-        switchStyle: settings.switchStyle,
+        mode: eff.mode,
+        preferredHeight: eff.preferredHeight,
+        switchStyle: eff.switchStyle,
       };
     }
 
@@ -466,12 +533,44 @@
       }
     }
 
+    detachHlsListeners() {
+      if (
+        this.hlsHandlers &&
+        this.hlsHandlers.hls &&
+        typeof this.hlsHandlers.hls.off === 'function'
+      ) {
+        try {
+          const { hls, onManifestParsed, onLevelSwitched } = this.hlsHandlers;
+          hls.off('hlsManifestParsed', onManifestParsed);
+          hls.off('hlsLevelSwitched', onLevelSwitched);
+        } catch (_) {}
+      }
+      this.hlsHandlers = null;
+      this.hlsBound = false;
+      this.restoreCapAbrAfterSwitch = false;
+    }
+
+    isBoundHlsAlive() {
+      if (!this.engine || this.engine.type !== 'hls.js' || !this.engine.hls) return false;
+      const h = this.engine.hls;
+      return h._media === this.video || h.media === this.video;
+    }
+
     bindHlsDirect(hls) {
-      if (!hls || this.hlsBound) return;
+      if (!hls) return;
+      if (this.hlsBound && this.engine && this.engine.hls === hls) return;
+      if (this.hlsBound) {
+        this.detachHlsListeners();
+      }
+      if (!tabQuality) {
+        tabQuality = { mode: settings.mode, preferredHeight: settings.preferredHeight };
+      }
       this.engine = { type: 'hls.js', hls, host: this.host };
       this.engineType = 'hls.js';
       this.attachHlsListeners(hls);
-      this.applyQualityPolicy(false);
+      const isInitialStartup =
+        !this.video || this.video.paused || (this.video.currentTime || 0) < 3;
+      this.applyQualityPolicy(isInitialStartup);
       emitChange('engine-bound', this);
     }
 
@@ -486,7 +585,16 @@
       this.host = findOuterPlayerHost(this.video);
       this.discoveryTicks++;
 
+      if (this.hlsBound && !this.isBoundHlsAlive()) {
+        this.detachHlsListeners();
+        this.engine = null;
+        this.engineType = 'detecting';
+      }
+
       let directHls = capturedHlsInstances.get(this.video);
+      if (directHls && directHls._media !== this.video && directHls.media !== this.video) {
+        directHls = null;
+      }
       if (!directHls && discoveredHlsPool.size > 0) {
         for (const h of discoveredHlsPool) {
           if (h && (h._media === this.video || h.media === this.video)) {
@@ -496,7 +604,7 @@
           }
         }
       }
-      if (directHls && !this.hlsBound) {
+      if (directHls && (!this.hlsBound || !this.engine || this.engine.hls !== directHls)) {
         this.bindHlsDirect(directHls);
         clearInterval(this.discoveryTimer);
         return;
@@ -507,6 +615,9 @@
         const isUpgrade =
           !this.engine || (this.engine.type !== 'hls.js' && detected.type === 'hls.js');
         if (isUpgrade) {
+          if (!tabQuality) {
+            tabQuality = { mode: settings.mode, preferredHeight: settings.preferredHeight };
+          }
           this.engine = detected;
           this.engineType = detected.type;
           if (detected.type === 'hls.js') {
@@ -545,8 +656,15 @@
           : 0;
 
         this.checkSwitchComplete(switchedHeight);
+        this.nudgePausedPreview();
 
         const policy = this.getEffectivePolicy();
+        if (this.restoreCapAbrAfterSwitch && policy.mode === MODES.CAP) {
+          this.restoreCapAbrAfterSwitch = false;
+          try {
+            hls.nextLevel = -1;
+          } catch (_) {}
+        }
         if (
           !this.applyingLock &&
           settings.enabled &&
@@ -637,6 +755,14 @@
       );
 
       v.addEventListener(
+        'emptied',
+        () => {
+          this.tryDiscoverEngine();
+        },
+        opts
+      );
+
+      v.addEventListener(
         'loadedmetadata',
         () => {
           this.tryDiscoverEngine();
@@ -647,10 +773,46 @@
       );
 
       v.addEventListener(
+        'loadeddata',
+        () => {
+          this.checkSwitchComplete(this.getPlayingHeight());
+          emitChange('loadeddata', this);
+        },
+        opts
+      );
+
+      v.addEventListener(
+        'playing',
+        () => {
+          activePlayerId = this.id;
+          this.checkSwitchComplete(this.getPlayingHeight());
+          emitChange('playing', this);
+        },
+        opts
+      );
+
+      v.addEventListener(
         'resize',
         () => {
           this.checkSwitchComplete(this.getPlayingHeight());
           emitChange('video-resize', this);
+        },
+        opts
+      );
+
+      v.addEventListener(
+        'enterpictureinpicture',
+        () => {
+          activePlayerId = this.id;
+          emitChange('pip-enter', this);
+        },
+        opts
+      );
+
+      v.addEventListener(
+        'leavepictureinpicture',
+        () => {
+          emitChange('pip-leave', this);
         },
         opts
       );
@@ -664,12 +826,15 @@
           const height = manifestApi.normalizeQualityHeight(lvl.width, lvl.height);
           if (!height) return;
           const bitrate = lvl.bitrate || (lvl.attrs && parseInt(lvl.attrs.BANDWIDTH, 10)) || 0;
+          const frameRate =
+            lvl.frameRate || (lvl.attrs && parseFloat(lvl.attrs['FRAME-RATE'])) || 0;
           const existing = tierMap.get(height);
           if (!existing || bitrate > existing.bandwidth) {
             tierMap.set(height, {
               height,
               width: lvl.width || 0,
               bandwidth: bitrate,
+              frameRate,
               levelIndex: index,
             });
           }
@@ -708,6 +873,22 @@
       return 0;
     }
 
+    getPlayingFrameRate() {
+      if (this.engine && this.engine.type === 'hls.js') {
+        const idx =
+          this.engine.hls.currentLevel >= 0
+            ? this.engine.hls.currentLevel
+            : this.engine.hls.loadLevel;
+        const lvl = this.engine.hls.levels && this.engine.hls.levels[idx];
+        if (lvl) {
+          return lvl.frameRate || (lvl.attrs && parseFloat(lvl.attrs['FRAME-RATE'])) || 0;
+        }
+      }
+      const playingH = this.getPlayingHeight();
+      const match = this.getAvailableTiers().find((t) => t.height === playingH);
+      return match ? match.frameRate || 0 : 0;
+    }
+
     findBestHlsLevelIndex(targetHeight, mode) {
       if (!this.engine || this.engine.type !== 'hls.js') return -1;
       const levels = this.engine.hls.levels || [];
@@ -740,14 +921,28 @@
 
       this.applyingLock = true;
       try {
+        if (this.engine && this.engine.type === 'hls.js' && !this.isBoundHlsAlive()) {
+          this.tryDiscoverEngine();
+        }
         if (this.engine && this.engine.type === 'hls.js') {
           const hls = this.engine.hls;
           if (!hls.levels || hls.levels.length === 0) return;
 
           if (policy.mode === MODES.AUTO || !resolvedHeight) {
+            this.restoreCapAbrAfterSwitch = false;
             hls.autoLevelCapping = -1;
             if (policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) {
-              hls.currentLevel = -1;
+              const autoIdx =
+                typeof hls.nextAutoLevel === 'number' &&
+                hls.nextAutoLevel >= 0 &&
+                hls.nextAutoLevel < hls.levels.length
+                  ? hls.nextAutoLevel
+                  : hls.levels.length - 1;
+              if (autoIdx >= 0 && autoIdx !== hls.currentLevel) {
+                this.pendingPausedRefresh = Boolean(this.video && this.video.paused);
+                hls.currentLevel = autoIdx;
+              }
+              hls.nextLevel = -1;
             } else {
               hls.nextLevel = -1;
             }
@@ -776,11 +971,24 @@
                   } catch (_) {}
                 }
                 const needsSwitch = Boolean(playingH && playingH !== resolvedHeight);
-                if (needsSwitch && policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) {
+                const startupAboveCap =
+                  playingH > resolvedHeight &&
+                  (!this.video || this.video.paused || (this.video.currentTime || 0) < 3);
+                if (
+                  (needsSwitch && policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) ||
+                  startupAboveCap
+                ) {
                   // Flush forward buffer immediately at capIdx, then restore ABR (capped at capIdx)
+                  this.restoreCapAbrAfterSwitch = false;
+                  this.pendingPausedRefresh = Boolean(this.video && this.video.paused);
                   hls.currentLevel = capIdx;
                   hls.nextLevel = -1;
+                } else if (needsSwitch && userInitiated) {
+                  // Smooth next-segment switch: flush only beyond current fragment, then restore ABR
+                  this.restoreCapAbrAfterSwitch = true;
+                  hls.nextLevel = capIdx;
                 } else {
+                  this.restoreCapAbrAfterSwitch = false;
                   hls.nextLevel = -1;
                 }
                 if (playingH > resolvedHeight) {
@@ -792,6 +1000,7 @@
                 }
               } else {
                 // Unsorted hls.levels fallback: pin target level directly so no higher tier leaks
+                this.restoreCapAbrAfterSwitch = false;
                 hls.autoLevelCapping = -1;
                 if (policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) {
                   hls.currentLevel = capIdx;
@@ -806,6 +1015,7 @@
               }
             }
           } else if (policy.mode === MODES.LOCK) {
+            this.restoreCapAbrAfterSwitch = false;
             const targetIdx = this.findBestHlsLevelIndex(resolvedHeight, MODES.LOCK);
             if (targetIdx >= 0) {
               hls.autoLevelCapping = -1;
@@ -821,7 +1031,15 @@
                 hls.nextLevel === targetIdx;
 
               if (!alreadyPinned) {
-                if (policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) {
+                const startupMismatch =
+                  playingH > 0 &&
+                  playingH !== resolvedHeight &&
+                  (!this.video || this.video.paused || (this.video.currentTime || 0) < 3);
+                if (
+                  (policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) ||
+                  startupMismatch
+                ) {
+                  this.pendingPausedRefresh = Boolean(this.video && this.video.paused);
                   hls.currentLevel = targetIdx;
                 } else {
                   hls.nextLevel = targetIdx;
@@ -884,6 +1102,7 @@
       return {
         id: this.id,
         playingHeight,
+        playingFrameRate: this.getPlayingFrameRate(),
         videoWidth: this.video ? this.video.videoWidth || 0 : 0,
         videoHeight: this.video ? this.video.videoHeight || 0 : 0,
         isPlaying: Boolean(this.video && !this.video.paused && !this.video.ended),
@@ -892,7 +1111,7 @@
         policyMode: policy.mode,
         preferredHeight: policy.preferredHeight,
         resolvedTarget,
-        tiers: tiers.map((t) => ({ height: t.height })),
+        tiers: tiers.map((t) => ({ height: t.height, frameRate: t.frameRate || 0 })),
       };
     }
 
@@ -908,18 +1127,10 @@
           this.abortCtrl.abort();
         } catch (_) {}
       }
-      if (
-        this.hlsHandlers &&
-        this.hlsHandlers.hls &&
-        typeof this.hlsHandlers.hls.off === 'function'
-      ) {
-        try {
-          const { hls, onManifestParsed, onLevelSwitched } = this.hlsHandlers;
-          hls.off('hlsManifestParsed', onManifestParsed);
-          hls.off('hlsLevelSwitched', onLevelSwitched);
-          discoveredHlsPool.delete(hls);
-        } catch (_) {}
+      if (this.hlsHandlers && this.hlsHandlers.hls) {
+        discoveredHlsPool.delete(this.hlsHandlers.hls);
       }
+      this.detachHlsListeners();
       playerMap.delete(this.video);
       if (activePlayerId === this.id) activePlayerId = null;
       emitChange('player-removed', this);
@@ -1000,20 +1211,64 @@
   // ---------------------------------------------------------------------------
   // 6. State Reporting & Bridge Messaging
   // ---------------------------------------------------------------------------
+  function isSessionInPiP(session) {
+    if (!session || !session.video) return false;
+    try {
+      return document.pictureInPictureElement === session.video;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isSessionInModal(session) {
+    if (!session || !session.video || !session.video.closest) return false;
+    try {
+      return Boolean(session.video.closest('[role="dialog"], [aria-modal="true"]'));
+    } catch (_) {
+      return false;
+    }
+  }
+
   function getActiveSession() {
-    for (const s of playerMap.values()) {
-      if (s.video && !s.video.paused && !s.video.ended) {
-        activePlayerId = s.id;
-        return s;
-      }
+    const sessions = Array.from(playerMap.values()).filter((s) => s.video && s.video.isConnected);
+    if (sessions.length === 0) return null;
+
+    // 1. Active Picture-in-Picture video
+    const inPiP = sessions.find(isSessionInPiP);
+    if (inPiP) {
+      activePlayerId = inPiP.id;
+      return inPiP;
     }
+
+    // 2. Playing video (prefer modal dialog video if present)
+    const playing = sessions.filter((s) => !s.video.paused && !s.video.ended);
+    if (playing.length > 0) {
+      const chosen = playing.find(isSessionInModal) || playing[0];
+      activePlayerId = chosen.id;
+      return chosen;
+    }
+
+    // 3. Open modal / post-detail dialog video
+    const inModal = sessions.find((s) => isSessionInModal(s) && isSessionVisibleInViewport(s));
+    if (inModal) {
+      activePlayerId = inModal.id;
+      return inModal;
+    }
+
+    // 4. Previously active video if still visible in viewport
     if (activePlayerId) {
-      for (const s of playerMap.values()) {
-        if (s.id === activePlayerId) return s;
-      }
+      const prev = sessions.find((s) => s.id === activePlayerId);
+      if (prev && isSessionVisibleInViewport(prev)) return prev;
     }
-    const first = playerMap.values().next();
-    return first.done ? null : first.value;
+
+    // 5. First visible video in viewport (important on scrollable /feed)
+    const visible = sessions.find(isSessionVisibleInViewport);
+    if (visible) {
+      activePlayerId = visible.id;
+      return visible;
+    }
+
+    return sessions[0];
   }
 
   function buildStatePayload() {
@@ -1029,22 +1284,56 @@
     postToBridge(MSG.STATE_UPDATE, buildStatePayload());
   }
 
-  function applySettingsToAllPlayers(userInitiated) {
-    for (const session of playerMap.values()) {
-      session.applyQualityPolicy(userInitiated);
+  function isSessionVisibleInViewport(session) {
+    if (!session || !session.video || !session.video.isConnected) return false;
+    try {
+      const r = session.video.getBoundingClientRect();
+      const vw = root.innerWidth || 1280;
+      const vh = root.innerHeight || 720;
+      return (
+        r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw
+      );
+    } catch (_) {
+      return true;
     }
   }
 
-  function updateGlobalSettings(patch, userInitiated) {
-    settings = sanitizeSettings(Object.assign({}, settings, patch));
+  function applySettingsToAllPlayers(userInitiated, targetSession) {
+    const multiPlayer = playerMap.size > 1;
+    for (const session of playerMap.values()) {
+      let immediate = Boolean(userInitiated);
+      if (immediate && multiPlayer) {
+        const isTarget = Boolean(targetSession && session === targetSession);
+        const isPlaying = Boolean(session.video && !session.video.paused && !session.video.ended);
+        immediate =
+          isTarget || isPlaying || isSessionInPiP(session) || isSessionVisibleInViewport(session);
+      }
+      session.applyQualityPolicy(immediate);
+    }
+  }
+
+  function setTabQualitySelection(mode, preferredHeight, targetSession, syncGlobal) {
+    const next = sanitizeSettings(
+      Object.assign({}, settings, { mode, preferredHeight, enabled: true })
+    );
+    settings = next;
+    tabQuality = { mode: next.mode, preferredHeight: next.preferredHeight };
+    userSetTabQuality = true;
     try {
       if (root.localStorage) {
         root.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(settings));
       }
     } catch (_) {}
-    postToBridge(MSG.UPDATE_SETTINGS, patch);
-    applySettingsToAllPlayers(Boolean(userInitiated));
-    emitChange('settings-changed', null);
+    if (syncGlobal) {
+      postToBridge(MSG.UPDATE_SETTINGS, {
+        mode: next.mode,
+        preferredHeight: next.preferredHeight,
+        enabled: true,
+      });
+    }
+    if (targetSession) activePlayerId = targetSession.id;
+    applySettingsToAllPlayers(true, targetSession || null);
+    emitChange('settings-changed', targetSession || null);
   }
 
   root.addEventListener('message', (event) => {
@@ -1060,12 +1349,73 @@
 
     const { type, payload } = event.data;
 
+    if (type === MSG.SET_TAB_QUALITY && payload) {
+      setTabQualitySelection(payload.mode, payload.preferredHeight, getActiveSession(), false);
+      return;
+    }
+
     if (type === MSG.SETTINGS_UPDATE && payload) {
       const next = sanitizeSettings(payload);
-      if (JSON.stringify(next) === JSON.stringify(settings)) return;
+      const prev = settings;
       settings = next;
-      applySettingsToAllPlayers(true);
-      emitChange('settings-synced', null);
+
+      // Initial hydration from chrome.storage.sync (important on cold Chrome start if default
+      // changed from a non-Patreon tab before closing Chrome): adopt unless user already clicked here.
+      if (!hasHydratedInitialSync) {
+        hasHydratedInitialSync = true;
+        if (!userSetTabQuality) {
+          if (playerMap.size > 0 || tabQuality) {
+            tabQuality = { mode: next.mode, preferredHeight: next.preferredHeight };
+          }
+          if (
+            prev.mode !== next.mode ||
+            prev.preferredHeight !== next.preferredHeight ||
+            prev.enabled !== next.enabled ||
+            prev.allowLowerQuality !== next.allowLowerQuality ||
+            prev.switchStyle !== next.switchStyle ||
+            prev.showPlayerOverlay !== next.showPlayerOverlay ||
+            prev.autoHideOverlay !== next.autoHideOverlay
+          ) {
+            applySettingsToAllPlayers(false);
+            emitChange('settings-hydrated', null);
+          }
+        }
+        return;
+      }
+
+      // Subsequent updates from other tabs or Options:
+      // Always sync global behavior flags (enabled, allowLowerQuality, switchStyle, overlay UI),
+      // while keeping this tab's active video quality isolated once a player is active on this tab.
+      const globalBehaviorChanged =
+        prev.enabled !== next.enabled ||
+        prev.allowLowerQuality !== next.allowLowerQuality ||
+        prev.switchStyle !== next.switchStyle ||
+        prev.showPlayerOverlay !== next.showPlayerOverlay ||
+        prev.autoHideOverlay !== next.autoHideOverlay;
+
+      if (
+        tabQuality &&
+        tabQuality.mode !== MODES.AUTO &&
+        prev.allowLowerQuality !== next.allowLowerQuality
+      ) {
+        tabQuality = {
+          mode: next.allowLowerQuality ? MODES.CAP : MODES.LOCK,
+          preferredHeight: tabQuality.preferredHeight,
+        };
+      }
+
+      const hasActiveTabVideo = Boolean(tabQuality || playerMap.size > 0);
+      if (!hasActiveTabVideo) {
+        if (JSON.stringify(prev) !== JSON.stringify(next)) {
+          emitChange('settings-synced', null);
+        }
+        return;
+      }
+
+      if (globalBehaviorChanged) {
+        applySettingsToAllPlayers(false);
+        emitChange('settings-synced', null);
+      }
       return;
     }
 
@@ -1082,10 +1432,10 @@
   // 7. Public Engine API for player-ui.js
   // ---------------------------------------------------------------------------
   const engineApi = Object.freeze({
-    getSettings: () => Object.assign({}, settings),
+    getSettings: () => Object.assign({}, getTabEffectiveSettings()),
     getPlayers: () => Array.from(playerMap.values()),
-    setPlayerQuality: (_session, mode, preferredHeight) => {
-      updateGlobalSettings({ mode, preferredHeight, enabled: true }, true);
+    setPlayerQuality: (session, mode, preferredHeight) => {
+      setTabQualitySelection(mode, preferredHeight, session || null, true);
     },
     subscribe: (fn) => {
       listeners.add(fn);
