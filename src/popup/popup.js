@@ -98,7 +98,10 @@
           preferredHeight: settings.preferredHeight,
         });
         if (resp && resp.ok) {
-          setTimeout(refreshTabState, 120);
+          setTimeout(async () => {
+            await refreshTabState();
+            scheduleNextPoll();
+          }, 120);
           return;
         }
       } catch (_) {}
@@ -163,6 +166,19 @@
           tabState = resp.state || null;
         }
       } catch (_) {}
+    }
+
+    if (isPatreonTab && directUnavailable && isTabLoading) {
+      try {
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tabs && tabs[0] && tabs[0].id === currentTabId) {
+          isTabLoading = tabs[0].status === 'loading';
+        }
+      } catch (_) {}
+    }
+
+    if (gotDirectState) {
+      isTabLoading = false;
     }
 
     needsTabRefresh = Boolean(isPatreonTab && !isTabLoading && directUnavailable && !tabState);

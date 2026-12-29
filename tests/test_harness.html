@@ -141,6 +141,7 @@ https://chunk.mux.com/1080p.m3u8?token=abc`;
         class MockHls {
           constructor(video) {
             this.video = video;
+            this.media = video;
             this.levels = [
               { width: 480, height: 270, bitrate: 640000, frameRate: 30 },
               { width: 640, height: 360, bitrate: 1100000, frameRate: 30 },

@@ -621,4 +621,78 @@ test('hls-engine preserves per-tab quality isolation while syncing global behavi
   assert.strictEqual(engine.getSettings().mode, 'lock');
 });
 
+test('hls-engine fallback discovery does not infinitely recurse when mock lacks _media/media', () => {
+  const localStore = new Map();
+  const fallbackHls = {
+    levels: [
+      { width: 854, height: 480, bitrate: 1200000, frameRate: 30 },
+      { width: 1920, height: 1080, bitrate: 6000000, frameRate: 30 },
+    ],
+    currentLevel: 1,
+    nextLevel: -1,
+    loadLevel: 1,
+    autoLevelCapping: -1,
+    autoLevelEnabled: true,
+    attachMedia() {},
+    loadSource() {},
+    on() {},
+    off() {},
+    destroy() {},
+  };
+  const hostEl = { tagName: 'MUX-PLAYER', media: { _hls: fallbackHls } };
+  const videoEl = {
+    tagName: 'VIDEO',
+    isConnected: true,
+    paused: false,
+    ended: false,
+    currentTime: 5,
+    videoWidth: 1920,
+    videoHeight: 1080,
+    parentElement: hostEl,
+    addEventListener: () => {},
+  };
+  fallbackHls.video = videoEl;
+
+  const sandbox = {
+    location: { origin: 'null', protocol: 'file:' },
+    localStorage: {
+      getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
+      setItem: (k, v) => localStore.set(k, String(v)),
+    },
+    postMessage: () => {
+      throw new Error('postMessage must not be called on file:// origin');
+    },
+    addEventListener: () => {},
+    document: {
+      hidden: false,
+      documentElement: {},
+      pictureInPictureElement: null,
+      querySelectorAll: (sel) => (sel.includes('video') ? [videoEl] : []),
+      addEventListener: () => {},
+    },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    queueMicrotask: (fn) => fn(),
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+
+  for (const rel of [
+    'src/shared/constants.js',
+    'src/page/manifest-parser.js',
+    'src/page/hls-capture.js',
+    'src/page/hls-engine.js',
+  ]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), sandbox, { filename: rel });
+  }
+
+  const players = sandbox.__PQC_ENGINE__.getPlayers();
+  assert.strictEqual(players.length, 1);
+  assert.strictEqual(players[0].engineType, 'hls.js');
+  assert.strictEqual(fallbackHls.autoLevelCapping, 0);
+});
+
 console.log('\nALL ' + passed + ' UNIT TESTS PASSED!');

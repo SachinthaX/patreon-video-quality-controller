@@ -272,7 +272,7 @@ body {
 }
 
 .q-sub {
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -286,10 +286,6 @@ body {
   grid-column: 1 / -1;
   justify-content: space-between;
   padding: 8px 12px;
-}
-
-.q-btn-auto .q-sub {
-  font-size: 11px;
 }
 
 /* Footer */

@@ -46,6 +46,19 @@
   let hasHydratedInitialSync = false;
   let latestManifest = captureApi.getLatestManifest();
 
+  function settingsEqual(a, b) {
+    if (!a || !b) return false;
+    return (
+      a.mode === b.mode &&
+      a.preferredHeight === b.preferredHeight &&
+      a.allowLowerQuality === b.allowLowerQuality &&
+      a.switchStyle === b.switchStyle &&
+      a.showPlayerOverlay === b.showPlayerOverlay &&
+      a.autoHideOverlay === b.autoHideOverlay &&
+      a.enabled === b.enabled
+    );
+  }
+
   function getTabEffectiveSettings() {
     if (!tabQuality) return settings;
     return Object.assign({}, settings, {
@@ -91,7 +104,13 @@
   }
 
   function postToBridge(type, payload) {
-    if (!TARGET_ORIGIN || TARGET_ORIGIN === 'null') return;
+    if (
+      !TARGET_ORIGIN ||
+      TARGET_ORIGIN === 'null' ||
+      (root.location && root.location.protocol === 'file:')
+    ) {
+      return;
+    }
     try {
       root.postMessage(
         {
@@ -203,7 +222,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Per-Video PlayerSession (Smooth Switcher + Watchdog + Clean Teardown)
+  // 3. Per-Video PlayerSession (Smooth Switcher + Watchdog + Clean Teardown)
   // ---------------------------------------------------------------------------
   class PlayerSession {
     constructor(videoEl) {
@@ -225,6 +244,7 @@
       this.restoreCapAbrAfterSwitch = false;
       this.isSwitching = false;
       this.applyingLock = false;
+      this.inDiscovery = false;
       this.destroyed = false;
       this.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
@@ -346,7 +366,13 @@
     isBoundHlsAlive() {
       if (!this.engine || this.engine.type !== 'hls.js' || !this.engine.hls) return false;
       const h = this.engine.hls;
-      return h._media === this.video || h.media === this.video;
+      if (h._media || h.media) {
+        return h._media === this.video || h.media === this.video;
+      }
+      if (h.video) {
+        return h.video === this.video;
+      }
+      return true;
     }
 
     bindHlsDirect(hls) {
@@ -368,6 +394,7 @@
     }
 
     tryDiscoverEngine() {
+      if (this.inDiscovery) return;
       if (this.destroyed || !this.video.isConnected) {
         if (!this.video.isConnected && this.discoveryTicks > 6) {
           this.destroy();
@@ -375,48 +402,53 @@
         return;
       }
 
-      this.host = findOuterPlayerHost(this.video);
-      this.discoveryTicks++;
+      this.inDiscovery = true;
+      try {
+        this.host = findOuterPlayerHost(this.video);
+        this.discoveryTicks++;
 
-      if (this.hlsBound && !this.isBoundHlsAlive()) {
-        this.detachHlsListeners();
-        this.engine = null;
-        this.engineType = 'detecting';
-      }
-
-      const directHls = captureApi.findLiveHlsForVideo(this.video);
-      if (directHls && (!this.hlsBound || !this.engine || this.engine.hls !== directHls)) {
-        this.bindHlsDirect(directHls);
-        clearInterval(this.discoveryTimer);
-        return;
-      }
-
-      const detected = detectFallbackEngine(this.video);
-      if (detected) {
-        const isUpgrade =
-          !this.engine || (this.engine.type !== 'hls.js' && detected.type === 'hls.js');
-        if (isUpgrade) {
-          if (!tabQuality) {
-            tabQuality = { mode: settings.mode, preferredHeight: settings.preferredHeight };
-          }
-          this.engine = detected;
-          this.engineType = detected.type;
-          if (detected.type === 'hls.js') {
-            this.attachHlsListeners(detected.hls);
-            clearInterval(this.discoveryTimer);
-          } else if (detected.type === 'videoRenditions') {
-            this.attachRenditionsListeners(detected.renditions);
-          }
-          this.applyQualityPolicy(false);
-          emitChange('engine-bound', this);
+        if (this.hlsBound && !this.isBoundHlsAlive()) {
+          this.detachHlsListeners();
+          this.engine = null;
+          this.engineType = 'detecting';
         }
-      } else if (this.manifestHint && this.engineType === 'detecting') {
-        this.engineType = 'manifest';
-        emitChange('engine-fallback', this);
-      }
 
-      if (this.discoveryTicks > 30) {
-        clearInterval(this.discoveryTimer);
+        const directHls = captureApi.findLiveHlsForVideo(this.video);
+        if (directHls && (!this.hlsBound || !this.engine || this.engine.hls !== directHls)) {
+          this.bindHlsDirect(directHls);
+          clearInterval(this.discoveryTimer);
+          return;
+        }
+
+        const detected = detectFallbackEngine(this.video);
+        if (detected) {
+          const isUpgrade =
+            !this.engine || (this.engine.type !== 'hls.js' && detected.type === 'hls.js');
+          if (isUpgrade) {
+            if (!tabQuality) {
+              tabQuality = { mode: settings.mode, preferredHeight: settings.preferredHeight };
+            }
+            this.engine = detected;
+            this.engineType = detected.type;
+            if (detected.type === 'hls.js') {
+              this.attachHlsListeners(detected.hls);
+              clearInterval(this.discoveryTimer);
+            } else if (detected.type === 'videoRenditions') {
+              this.attachRenditionsListeners(detected.renditions);
+            }
+            this.applyQualityPolicy(false);
+            emitChange('engine-bound', this);
+          }
+        } else if (this.manifestHint && this.engineType === 'detecting') {
+          this.engineType = 'manifest';
+          emitChange('engine-fallback', this);
+        }
+
+        if (this.discoveryTicks > 30) {
+          clearInterval(this.discoveryTimer);
+        }
+      } finally {
+        this.inDiscovery = false;
       }
     }
 
@@ -702,7 +734,12 @@
 
       this.applyingLock = true;
       try {
-        if (this.engine && this.engine.type === 'hls.js' && !this.isBoundHlsAlive()) {
+        if (
+          !this.inDiscovery &&
+          this.engine &&
+          this.engine.type === 'hls.js' &&
+          !this.isBoundHlsAlive()
+        ) {
           this.tryDiscoverEngine();
         }
         if (this.engine && this.engine.type === 'hls.js') {
@@ -921,7 +958,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 5. Targeted Video Scanner & Layout-Free Viewport Visibility Observer
+  // 4. Targeted Video Scanner & Layout-Free Viewport Visibility Observer
   // ---------------------------------------------------------------------------
   const VIDEO_HOST_SELECTOR = 'video, mux-player, mux-video, hls-video';
   const RELEVANT_TAGS = new Set(['VIDEO', 'MUX-PLAYER', 'MUX-VIDEO', 'HLS-VIDEO', 'IFRAME']);
@@ -1054,7 +1091,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 6. State Reporting & Bridge Messaging
+  // 5. State Reporting & Bridge Messaging
   // ---------------------------------------------------------------------------
   function isSessionInPiP(session) {
     if (!session || !session.video) return false;
@@ -1215,15 +1252,7 @@
           if (playerMap.size > 0 || tabQuality) {
             tabQuality = { mode: next.mode, preferredHeight: next.preferredHeight };
           }
-          if (
-            prev.mode !== next.mode ||
-            prev.preferredHeight !== next.preferredHeight ||
-            prev.enabled !== next.enabled ||
-            prev.allowLowerQuality !== next.allowLowerQuality ||
-            prev.switchStyle !== next.switchStyle ||
-            prev.showPlayerOverlay !== next.showPlayerOverlay ||
-            prev.autoHideOverlay !== next.autoHideOverlay
-          ) {
+          if (!settingsEqual(prev, next)) {
             applySettingsToAllPlayers(false);
             emitChange('settings-hydrated', null);
           }
@@ -1254,7 +1283,7 @@
 
       const hasActiveTabVideo = Boolean(tabQuality || playerMap.size > 0);
       if (!hasActiveTabVideo) {
-        if (JSON.stringify(prev) !== JSON.stringify(next)) {
+        if (!settingsEqual(prev, next)) {
           emitChange('settings-synced', null);
         }
         return;
@@ -1277,7 +1306,7 @@
   initObserver();
 
   // ---------------------------------------------------------------------------
-  // 7. Public Engine API for player-ui.js
+  // 6. Public Engine API for player-ui.js
   // ---------------------------------------------------------------------------
   const engineApi = Object.freeze({
     getSettings: () => Object.assign({}, getTabEffectiveSettings()),
