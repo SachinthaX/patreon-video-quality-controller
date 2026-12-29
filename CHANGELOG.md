@@ -2,6 +2,15 @@
 
 All notable changes to **Patreon Video Quality Controller** are documented here.
 
+## [1.5.1] - 2026-12-29
+
+### Fixed
+
+- Eliminated in-player menu layout shift on open/close by rendering menu content before toggling `.is-open`, preserving native control-bar clearance during bar hides, using atomic `replaceChildren()` updates, and switching `.pqc-menu` to pure opacity fade (removing `translateY` GPU-layer snaps).
+- Fixed status icon jumping and distortion during quality transitions by pinning a fixed `14x14` (compact `13x13`) right-anchored `.pqc-icon-slot`, replacing the thin 8-tooth rotating gear and CSS-border spinner with a crisp filled 6-tooth gear SVG and `14x14` vector spinner SVG swapped via `visibility`.
+- Eliminated toolbar popup click jitter (`.q-btn:active` matte press state instead of `transform: scale`) and preserved keyboard focus/hover across background polls with `lastGridKey` caching.
+- Added smooth opacity transitions across popup `.controls`, Settings `.panel` / `#row-autohide` disabled states, and `.save-status` notices, plus crisp hover/active states on `.select-input`, `.pill-btn`, `.pqc-trigger`, and `.pqc-item`.
+
 ## [1.5.0] - 2026-12-29
 
 ### Added
