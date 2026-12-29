@@ -2,6 +2,32 @@
 
 All notable changes to **Patreon Video Quality Controller** are documented here.
 
+## [1.5.0] - 2026-12-29
+
+### Added
+
+- Dynamic in-player pill positioning and container-aware menu max-height clamping so quality menus never clip on compact `/feed` cards, plus a compact pill layout on narrow/short players.
+- First-run "Reload Patreon tab" prompt in the toolbar popup when the extension is installed or reloaded while a Patreon tab is already open.
+- Firefox 128+ MV3 packaging target (`python scripts/package_release.py --target firefox` / `--target all`) with dual Service Worker + Event Page background compatibility.
+- Modularized network `.m3u8` interception and private `hls.js` capture into `src/page/hls-capture.js`.
+- Expanded zero-dependency Node.js unit test suite to 20 tests covering `bridge.js` security sanitization and parity, `hls-capture.js` URL filtering and self-unhooking capture, and `hls-engine.js` CAP/LOCK/Auto switching, per-tab isolation, and fallback recursion safety.
+- Upgraded Settings page README screenshot to 3x Retina resolution (`docs/settings.png`).
+
+### Changed
+
+- Improved mid-playback switching feedback on the in-player pill (`480p -> 1080p` while switching) and `Auto - 720p` clarity in the menu header, with descriptive `aria-label` attributes.
+- Eliminated popup first-paint `Syncing...` flash and clarified `Quality` vs. `Default quality` context labels.
+- Disabled dependent controls in Settings when the master toggle or **Show In-Player Quality Menu** is turned off, and fixed **Reset to Defaults** status notice timing.
+- Filtered `MutationObserver` callbacks to ignore unrelated leaf/text/overlay mutations, adopted `IntersectionObserver` + `ResizeObserver` for layout-free visibility and sizing, coalesced engine updates via `queueMicrotask`, and switched popup fallback polling to adaptive intervals.
+
+### Fixed
+
+- Excluded binary media segments (`.m4s`, `.ts`, `.mp4`, `.aac`, `.vtt`, images) from `fetch`/`XHR` `.m3u8` sniffing to prevent unnecessary buffering and decoding overhead.
+- Sanitized untrusted `MAIN`-world `STATE_UPDATE` payloads in `bridge.js`, hardened Patreon hostname checks in `popup.js` with `URL` parsing, and expanded static security checks in `tests/verify_extension.py`.
+- Fixed MV3 service worker wakeup race on `REPORT_STATE`, cleared stale tab state on same-URL reloads, prevented empty subframes from hijacking `GET_TAB_STATE`, and removed unused `tabTitle`/`tabUrl` session storage fields.
+- Fixed `ArrowUp`/`ArrowDown` keyboard navigation inside the open quality menu being swallowed by Patreon's capture-phase player wrapper listener, fixed `Esc` closing Patreon's "Show more" modal behind an open menu, weighted `Shift + Q` toward the most centered visible `/feed` video with `preventScroll`, guarded `Shift + Q` against `Ctrl`/`Cmd`/`Alt` shortcuts, and blocked `dblclick` on the quality pill/menu from toggling fullscreen.
+- Prevented mutual recursion between `tryDiscoverEngine()` and `applyQualityPolicy()` on fallback HLS mocks, silenced `file://` `postMessage` warnings in the offline harness, restored `hls.nextLevel = -1` on `Smooth` + `CAP` switch timeout, and added missing paused-frame preview refresh on unsorted-level instant switches.
+
 ## [1.4.0] - 2026-12-29
 
 ### Added

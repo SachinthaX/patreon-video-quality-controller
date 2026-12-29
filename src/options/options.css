@@ -8,8 +8,6 @@
   --text: #ffffff;
   --text-muted: #a3a3a3;
   --text-dim: #737373;
-  --pill-bg: #ffffff;
-  --pill-text: #000000;
   --switch-off: #333333;
   --switch-on: #ffffff;
   --switch-knob-off: #a3a3a3;
@@ -27,8 +25,6 @@
     --text: #141414;
     --text-muted: #525252;
     --text-dim: #737373;
-    --pill-bg: #141414;
-    --pill-text: #ffffff;
     --switch-off: #d4d4d4;
     --switch-on: #141414;
     --switch-knob-off: #ffffff;
@@ -40,10 +36,6 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
-}
-
-html {
-  scroll-behavior: smooth;
 }
 
 body {
@@ -135,14 +127,23 @@ body {
   gap: 32px;
 }
 
-.content.is-disabled #section-quality .panel,
-.content.is-disabled #section-switching .panel,
-.content.is-disabled #section-interface .panel {
+.content.is-disabled .panel {
   opacity: 0.45;
 }
 
+.content.is-disabled .setting-row.clickable,
+.content.is-disabled .radio-row,
+.content.is-disabled .select-input {
+  pointer-events: none;
+}
+
+.setting-row.is-row-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+  cursor: default;
+}
+
 .section {
-  scroll-margin-top: 132px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -407,9 +408,6 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
   *,
   *::before,
   *::after {

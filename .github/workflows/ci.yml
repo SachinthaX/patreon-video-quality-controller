@@ -33,10 +33,10 @@ jobs:
       - name: Run JavaScript unit tests
         run: node tests/unit_tests.js
 
-      - name: Build release zip
-        run: python scripts/package_release.py
+      - name: Build Chrome and Firefox release zips
+        run: python scripts/package_release.py --target all
 
-      - name: Upload extension zip artifact
+      - name: Upload extension zip artifacts
         uses: actions/upload-artifact@v4
         with:
           name: patreon-video-quality-controller
@@ -52,20 +52,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download built extension zip
+      - name: Download built extension zips
         uses: actions/download-artifact@v4
         with:
           name: patreon-video-quality-controller
           path: dist
 
-      - name: Publish GitHub Release with extension zip
+      - name: Publish GitHub Release with extension zips
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          ZIP_FILE="$(ls dist/*.zip | head -n 1)"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP_FILE" --clobber
+            gh release upload "$TAG" dist/*.zip --clobber
           else
-            gh release create "$TAG" "$ZIP_FILE" --title "$TAG" --generate-notes
+            gh release create "$TAG" dist/*.zip --title "$TAG" --generate-notes
           fi

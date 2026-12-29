@@ -24,23 +24,53 @@
     app: document.getElementById('app'),
     toggleEnabled: document.getElementById('toggle-enabled'),
     btnOpenOptions: document.getElementById('btn-open-options'),
+    btnRefreshTab: document.getElementById('btn-refresh-tab'),
     liveRes: document.getElementById('live-res'),
     liveState: document.getElementById('live-state'),
     liveMeta: document.getElementById('live-meta'),
+    qualityGroupLabel: document.getElementById('quality-group-label'),
     qualityGrid: document.getElementById('quality-grid'),
   };
 
   let currentTabId = null;
   let isPatreonTab = false;
+  let isTabLoading = false;
   let hasLoadedTabState = false;
+  let showSyncingNotice = false;
+  let needsTabRefresh = false;
+  let pollTimer = null;
   let settings = sanitizeSettings(DEFAULT_SETTINGS);
   let tabState = null;
+
+  function scheduleNextPoll() {
+    clearTimeout(pollTimer);
+    if (!isPatreonTab) return;
+    const isSwitching = Boolean(
+      tabState && tabState.activePlayer && tabState.activePlayer.isSwitching
+    );
+    const delay = isSwitching ? 1200 : 4000;
+    pollTimer = setTimeout(async () => {
+      await refreshTabState();
+      scheduleNextPoll();
+    }, delay);
+  }
 
   function openOptionsTab() {
     if (chrome.runtime && typeof chrome.runtime.openOptionsPage === 'function') {
       chrome.runtime.openOptionsPage();
     } else if (chrome.tabs && typeof chrome.tabs.create === 'function') {
       chrome.tabs.create({ url: chrome.runtime.getURL('src/options/options.html') });
+    }
+    window.close();
+  }
+
+  function reloadActiveTab() {
+    if (
+      typeof currentTabId === 'number' &&
+      chrome.tabs &&
+      typeof chrome.tabs.reload === 'function'
+    ) {
+      chrome.tabs.reload(currentTabId).catch(() => {});
     }
     window.close();
   }
@@ -68,7 +98,10 @@
           preferredHeight: settings.preferredHeight,
         });
         if (resp && resp.ok) {
-          setTimeout(refreshTabState, 120);
+          setTimeout(async () => {
+            await refreshTabState();
+            scheduleNextPoll();
+          }, 120);
           return;
         }
       } catch (_) {}
@@ -87,30 +120,70 @@
     } catch (_) {}
   }
 
+  function isPatreonUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+      const host = parsed.hostname.toLowerCase();
+      return host === 'patreon.com' || host.endsWith('.patreon.com');
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function refreshTabState() {
     if (typeof currentTabId !== 'number') return;
-    try {
-      const resp = await chrome.runtime.sendMessage({
-        type: MSG.GET_TAB_STATE,
-        tabId: currentTabId,
-      });
-      if (resp && resp.ok) {
-        if (resp.settings) settings = sanitizeSettings(resp.settings);
-        if (resp.state) tabState = resp.state;
-        render();
-      }
-    } catch (_) {}
+    let gotDirectState = false;
+    let directUnavailable = false;
 
     if (isPatreonTab) {
       try {
         const direct = await chrome.tabs.sendMessage(currentTabId, { type: MSG.GET_TAB_STATE });
-        if (direct && direct.state) {
-          tabState = direct.state;
+        if (direct && direct.ok) {
+          if (direct.settings) settings = sanitizeSettings(direct.settings);
+          if (direct.state) {
+            tabState = direct.state;
+            gotDirectState = true;
+          }
+        }
+      } catch (err) {
+        const msg = err && err.message ? err.message : '';
+        if (msg.includes('Receiving end does not exist') || msg.includes('Could not establish')) {
+          directUnavailable = true;
+        }
+      }
+    }
+
+    if (!gotDirectState) {
+      try {
+        const resp = await chrome.runtime.sendMessage({
+          type: MSG.GET_TAB_STATE,
+          tabId: currentTabId,
+        });
+        if (resp && resp.ok) {
+          if (resp.settings) settings = sanitizeSettings(resp.settings);
+          tabState = resp.state || null;
         }
       } catch (_) {}
     }
 
+    if (isPatreonTab && directUnavailable && isTabLoading) {
+      try {
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tabs && tabs[0] && tabs[0].id === currentTabId) {
+          isTabLoading = tabs[0].status === 'loading';
+        }
+      } catch (_) {}
+    }
+
+    if (gotDirectState) {
+      isTabLoading = false;
+    }
+
+    needsTabRefresh = Boolean(isPatreonTab && !isTabLoading && directUnavailable && !tabState);
     hasLoadedTabState = true;
+    showSyncingNotice = false;
     render();
   }
 
@@ -149,6 +222,7 @@
 
       const isSelected = effectiveMode !== MODES.AUTO && selectedHeight === tier.height;
       if (isSelected) btn.classList.add('selected');
+      btn.disabled = !settings.enabled;
       btn.setAttribute('aria-pressed', String(isSelected));
 
       const labelEl = document.createElement('span');
@@ -168,6 +242,7 @@
     const autoBtn = document.createElement('button');
     autoBtn.type = 'button';
     autoBtn.className = isAutoSelected ? 'q-btn q-btn-auto selected' : 'q-btn q-btn-auto';
+    autoBtn.disabled = !settings.enabled;
     autoBtn.setAttribute('aria-pressed', String(isAutoSelected));
 
     const autoLabel = document.createElement('span');
@@ -190,13 +265,18 @@
   function render() {
     dom.app.classList.toggle('is-disabled', !settings.enabled);
     dom.toggleEnabled.checked = settings.enabled;
+    dom.qualityGroupLabel.textContent = isPatreonTab ? 'Quality' : 'Default quality';
 
     const active = tabState && tabState.activePlayer;
     const embedProvider = tabState && tabState.embedProvider;
+    const showRefreshCta = Boolean(settings.enabled && isPatreonTab && needsTabRefresh && !active);
+    dom.btnRefreshTab.hidden = !showRefreshCta;
 
     if (!settings.enabled) {
       dom.liveRes.textContent =
-        active && active.playingHeight > 0 ? active.playingHeight + 'p' : 'Off';
+        active && active.playingHeight > 0
+          ? formatQualityLabel(active.playingHeight, active.playingFrameRate)
+          : 'Off';
       dom.liveState.textContent = 'Off';
       dom.liveMeta.textContent = 'Extension paused - using default Patreon quality';
     } else if (!isPatreonTab) {
@@ -204,10 +284,18 @@
       dom.liveRes.textContent = display.label;
       dom.liveState.textContent = 'Standby';
       dom.liveMeta.textContent = 'Applies automatically on patreon.com';
+    } else if (showRefreshCta) {
+      const display = resolveDisplayQuality(null, settings);
+      dom.liveRes.textContent = display.label;
+      dom.liveState.textContent = 'Reload tab';
+      dom.liveMeta.textContent = 'Refresh this Patreon tab to activate';
     } else if (!hasLoadedTabState && !active) {
-      dom.liveRes.textContent = '-';
-      dom.liveState.textContent = 'Syncing...';
-      dom.liveMeta.textContent = 'Checking active Patreon player';
+      const display = resolveDisplayQuality(null, settings);
+      dom.liveRes.textContent = display.label;
+      dom.liveState.textContent = showSyncingNotice ? 'Syncing...' : 'Ready';
+      dom.liveMeta.textContent = showSyncingNotice
+        ? 'Checking active Patreon player'
+        : 'Play a Patreon video to switch quality';
     } else if (!active && embedProvider) {
       dom.liveRes.textContent = embedProvider;
       dom.liveState.textContent = 'External embed';
@@ -227,7 +315,12 @@
           : 'Ready';
 
       if (display.isSwitching && display.pendingHeight) {
-        dom.liveMeta.textContent = 'Switching to ' + display.pendingHeight + 'p';
+        const pendingTier = Array.isArray(active.tiers)
+          ? active.tiers.find((t) => t.height === display.pendingHeight)
+          : null;
+        dom.liveMeta.textContent =
+          'Switching to ' +
+          formatQualityLabel(display.pendingHeight, pendingTier ? pendingTier.frameRate : 0);
       } else if (active.videoWidth && active.videoHeight) {
         dom.liveMeta.textContent = active.videoWidth + 'x' + active.videoHeight;
       } else {
@@ -240,6 +333,7 @@
 
   function bindEvents() {
     dom.btnOpenOptions.addEventListener('click', openOptionsTab);
+    dom.btnRefreshTab.addEventListener('click', reloadActiveTab);
 
     dom.toggleEnabled.addEventListener('change', () => {
       saveSettingsPatch({ enabled: dom.toggleEnabled.checked });
@@ -259,14 +353,20 @@
       const activeTab = tabs && tabs[0];
       if (activeTab) {
         currentTabId = activeTab.id;
-        isPatreonTab = Boolean(
-          activeTab.url && /:\/\/([^/]*\.)?patreon\.com\b/i.test(activeTab.url)
-        );
+        isPatreonTab = isPatreonUrl(activeTab.url);
+        isTabLoading = activeTab.status === 'loading';
       }
     } catch (_) {}
 
     render();
+    const syncNoticeTimer = setTimeout(() => {
+      if (!hasLoadedTabState && isPatreonTab) {
+        showSyncingNotice = true;
+        render();
+      }
+    }, 120);
     await refreshTabState();
+    clearTimeout(syncNoticeTimer);
 
     // Instant real-time updates whenever the active Patreon tab reports a quality change
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -275,7 +375,9 @@
         if (changes[key] && changes[key].newValue) {
           tabState = changes[key].newValue;
           hasLoadedTabState = true;
+          needsTabRefresh = false;
           render();
+          scheduleNextPoll();
         }
       } else if (area === 'sync' && changes[STORAGE_KEY]) {
         settings = sanitizeSettings(changes[STORAGE_KEY].newValue);
@@ -283,7 +385,7 @@
       }
     });
 
-    setInterval(refreshTabState, 1500);
+    scheduleNextPoll();
   }
 
   init();

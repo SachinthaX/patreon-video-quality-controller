@@ -1,6 +1,7 @@
 /**
  * Shared constants, defaults, and pure formatting helpers for Patreon Video Quality Controller.
- * Loaded in MAIN world, ISOLATED world, background service worker, popup, and options page.
+ * Loaded in MAIN world, background service worker, popup, and options page
+ * (bridge.js in ISOLATED world is intentionally self-contained to avoid Chrome MV3 script deduplication).
  */
 (function (root) {
   'use strict';

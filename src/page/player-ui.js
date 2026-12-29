@@ -32,12 +32,33 @@
     .pqc-anchor {
       position: absolute;
       right: 14px;
-      bottom: 72px;
+      bottom: var(--pqc-bottom, 72px);
       display: flex;
       flex-direction: column;
       align-items: flex-end;
       pointer-events: none;
       transition: opacity 0.18s ease;
+    }
+
+    .pqc-anchor.is-compact {
+      right: 10px;
+    }
+
+    .pqc-anchor.is-compact .pqc-trigger {
+      height: 26px;
+      padding: 0 9px;
+      gap: 5px;
+      font-size: 11.5px;
+    }
+
+    .pqc-anchor.is-compact .pqc-icon {
+      width: 13px;
+      height: 13px;
+    }
+
+    .pqc-anchor.is-compact .pqc-menu {
+      bottom: 34px;
+      width: 168px;
     }
 
     .pqc-anchor.is-synced {
@@ -111,8 +132,8 @@
       position: absolute;
       right: 0;
       bottom: 38px;
-      width: 168px;
-      max-height: min(320px, calc(100vh - 130px));
+      width: 184px;
+      max-height: min(var(--pqc-menu-max-h, 320px), calc(100vh - 130px));
       display: flex;
       flex-direction: column;
       border-radius: 12px;
@@ -136,20 +157,25 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       padding: 10px 14px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       font-size: 12.5px;
+      white-space: nowrap;
     }
 
     .pqc-header-title {
       font-weight: 700;
       color: #ffffff;
+      flex-shrink: 0;
     }
 
     .pqc-header-state {
       font-size: 11.5px;
       color: #a3a3a3;
       font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .pqc-list {
@@ -318,6 +344,13 @@
       this.nativeBar = null;
       this.nativeBarObs = null;
       this.hostChildObs = null;
+      this.resizeObs = null;
+      this.observedHost = null;
+      this.videoSize = null;
+      this.nativeBarClearance = 0;
+      this.isCompact = false;
+      this.lastTriggerKey = '';
+      this.lastMenuKey = '';
       this.destroyed = false;
 
       this.hostEl = document.createElement('div');
@@ -368,8 +401,32 @@
     mount() {
       const container = findMountContainer(this.session);
       if (!container || !container.isConnected) return;
+      const containerChanged = container !== this.normalContainer;
       this.normalContainer = container;
       this.mountInto(container);
+      if (containerChanged && this.onHoverShow) {
+        this.bindHoverTarget();
+        this.attachNativeControlsSync();
+      }
+    }
+
+    bindHoverTarget() {
+      const nextTarget =
+        this.normalContainer instanceof ShadowRoot
+          ? this.normalContainer.host
+          : this.normalContainer || this.session.host || this.session.video;
+      if (nextTarget === this.hoverTarget) return;
+      if (this.hoverTarget) {
+        this.hoverTarget.removeEventListener('mousemove', this.onHoverShow);
+        this.hoverTarget.removeEventListener('mouseenter', this.onHoverShow);
+        this.hoverTarget.removeEventListener('mouseleave', this.onHoverLeave);
+      }
+      this.hoverTarget = nextTarget;
+      if (this.hoverTarget) {
+        this.hoverTarget.addEventListener('mousemove', this.onHoverShow, { passive: true });
+        this.hoverTarget.addEventListener('mouseenter', this.onHoverShow, { passive: true });
+        this.hoverTarget.addEventListener('mouseleave', this.onHoverLeave, { passive: true });
+      }
     }
 
     mountInto(target) {
@@ -382,6 +439,8 @@
     }
 
     syncFullscreenMount() {
+      this.videoSize = null;
+      this.nativeBarClearance = 0;
       const fsEl = document.fullscreenElement;
       if (fsEl) {
         const containsVideo =
@@ -392,35 +451,33 @@
 
         if (containsVideo) {
           this.mountInto(fsEl.shadowRoot ? fsEl.shadowRoot : fsEl);
+          this.measureNativeBarClearance();
+          this.updateVisibility();
           return;
         }
       }
       if (this.normalContainer && this.normalContainer.isConnected) {
         this.mountInto(this.normalContainer);
+        this.measureNativeBarClearance();
+        this.updateVisibility();
       }
     }
 
     bindInteraction() {
       const stopProp = (e) => e.stopPropagation();
+      const stopDblClick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
       this.triggerBtn.addEventListener('pointerdown', stopProp);
+      this.triggerBtn.addEventListener('dblclick', stopDblClick);
       this.menuEl.addEventListener('pointerdown', stopProp);
       this.menuEl.addEventListener('click', stopProp);
+      this.menuEl.addEventListener('dblclick', stopDblClick);
 
       this.triggerBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.toggleMenu();
-      });
-
-      this.triggerBtn.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-          e.preventDefault();
-          e.stopPropagation();
-          this.setOpen(true, { focusMenu: true });
-        }
-      });
-
-      this.menuEl.addEventListener('keydown', (e) => {
-        this.handleMenuKeydown(e);
       });
 
       this.onDocClick = (e) => {
@@ -449,15 +506,7 @@
         }
       };
 
-      this.hoverTarget =
-        this.normalContainer instanceof ShadowRoot
-          ? this.normalContainer.host
-          : this.normalContainer || this.session.host || this.session.video;
-      if (this.hoverTarget) {
-        this.hoverTarget.addEventListener('mousemove', this.onHoverShow, { passive: true });
-        this.hoverTarget.addEventListener('mouseenter', this.onHoverShow, { passive: true });
-        this.hoverTarget.addEventListener('mouseleave', this.onHoverLeave, { passive: true });
-      }
+      this.bindHoverTarget();
 
       this.anchorEl.addEventListener('mouseenter', () => {
         this.isHovering = true;
@@ -479,8 +528,61 @@
       document.addEventListener('fullscreenchange', this.onFullscreen);
 
       this.onNativeBarTransition = () => this.startNativeFadeSync(420);
+      this.attachResizeObserver();
       this.attachNativeControlsSync();
       this.scheduleAutoHide();
+    }
+
+    attachResizeObserver() {
+      if (typeof ResizeObserver !== 'function' || this.resizeObs) return;
+      try {
+        this.resizeObs = new ResizeObserver((entries) => {
+          if (this.destroyed) return;
+          let needsVisibilityUpdate = false;
+          let needsBarMeasure = false;
+          for (const entry of entries) {
+            if (entry.target === this.session.video) {
+              const cr = entry.contentRect;
+              this.videoSize = {
+                width: Math.round(cr.width),
+                height: Math.round(cr.height),
+              };
+              needsVisibilityUpdate = true;
+            } else if (entry.target === this.nativeBar) {
+              needsBarMeasure = true;
+            }
+          }
+          if (needsBarMeasure) {
+            this.measureNativeBarClearance();
+            needsVisibilityUpdate = true;
+          }
+          if (needsVisibilityUpdate) {
+            this.updateVisibility();
+          }
+        });
+        if (this.session.video) {
+          this.resizeObs.observe(this.session.video);
+        }
+      } catch (_) {}
+    }
+
+    measureNativeBarClearance() {
+      this.nativeBarClearance = 0;
+      if (!this.nativeBar || !this.nativeBar.isConnected) return;
+      try {
+        const barRect = this.nativeBar.getBoundingClientRect();
+        const hostRect = this.hostEl.getBoundingClientRect();
+        if (
+          hostRect.height > 0 &&
+          barRect.height > 20 &&
+          barRect.height <= 110 &&
+          barRect.top >= hostRect.top &&
+          barRect.bottom <= hostRect.bottom + 8
+        ) {
+          const clearance = Math.round(hostRect.bottom - barRect.top + 10);
+          this.nativeBarClearance = Math.max(48, Math.min(108, clearance));
+        }
+      } catch (_) {}
     }
 
     findNativeControlsBar() {
@@ -501,19 +603,43 @@
         this.nativeBarObs = null;
       }
       if (this.nativeBar) {
+        if (this.resizeObs) {
+          try {
+            this.resizeObs.unobserve(this.nativeBar);
+          } catch (_) {}
+        }
         this.nativeBar.removeEventListener('transitionrun', this.onNativeBarTransition);
         this.nativeBar.removeEventListener('transitionstart', this.onNativeBarTransition);
         this.nativeBar.removeEventListener('transitionend', this.onNativeBarTransition);
         this.nativeBar.removeEventListener('transitioncancel', this.onNativeBarTransition);
         this.nativeBar = null;
       }
+      this.nativeBarClearance = 0;
     }
 
     attachNativeControlsSync() {
       const host = this.session.host;
-      if (host && !this.hostChildObs) {
+      if (host && host !== this.observedHost) {
+        if (this.hostChildObs) {
+          this.hostChildObs.disconnect();
+          this.hostChildObs = null;
+        }
+        this.observedHost = host;
         try {
-          this.hostChildObs = new MutationObserver(() => {
+          this.hostChildObs = new MutationObserver((mutations) => {
+            let relevant = false;
+            for (const m of mutations) {
+              if (m.target === this.hostEl) continue;
+              const onlySelf =
+                m.addedNodes.length === 1 &&
+                m.addedNodes[0] === this.hostEl &&
+                m.removedNodes.length === 0;
+              if (!onlySelf) {
+                relevant = true;
+                break;
+              }
+            }
+            if (!relevant) return;
             if (!this.nativeBar || !this.nativeBar.isConnected) {
               this.bindCurrentNativeBar();
             }
@@ -536,6 +662,13 @@
       bar.addEventListener('transitionstart', this.onNativeBarTransition, { passive: true });
       bar.addEventListener('transitionend', this.onNativeBarTransition, { passive: true });
       bar.addEventListener('transitioncancel', this.onNativeBarTransition, { passive: true });
+
+      if (this.resizeObs) {
+        try {
+          this.resizeObs.observe(bar);
+        } catch (_) {}
+      }
+      this.measureNativeBarClearance();
 
       try {
         this.nativeBarObs = new MutationObserver(() => {
@@ -633,9 +766,44 @@
       }, 2400);
     }
 
+    getCachedVideoSize() {
+      if (this.videoSize && this.videoSize.width > 0 && this.videoSize.height > 0) {
+        return this.videoSize;
+      }
+      if (!this.session.video) return null;
+      try {
+        const r = this.session.video.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          this.videoSize = { width: Math.round(r.width), height: Math.round(r.height) };
+          return this.videoSize;
+        }
+        return r;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    updateLayoutMetrics(videoRect) {
+      if (!videoRect || videoRect.width <= 0 || videoRect.height <= 0) return;
+
+      const compact = videoRect.width < 420 || videoRect.height < 260;
+      if (compact !== this.isCompact) {
+        this.isCompact = compact;
+        this.anchorEl.classList.toggle('is-compact', compact);
+      }
+
+      const anchorBottom = this.nativeBarClearance || (compact ? 56 : 72);
+      const menuMaxH = Math.max(
+        120,
+        Math.min(320, Math.floor(videoRect.height - anchorBottom - 44))
+      );
+      this.anchorEl.style.setProperty('--pqc-bottom', anchorBottom + 'px');
+      this.menuEl.style.setProperty('--pqc-menu-max-h', menuMaxH + 'px');
+    }
+
     updateVisibility() {
       const cfg = engine.getSettings();
-      const rect = this.session.video ? this.session.video.getBoundingClientRect() : null;
+      const rect = this.getCachedVideoSize();
       const tooSmall = rect && (rect.width < 200 || rect.height < 110);
 
       if (!cfg.enabled || !cfg.showPlayerOverlay || tooSmall) {
@@ -643,6 +811,7 @@
         return;
       }
       this.hostEl.style.display = 'block';
+      this.updateLayoutMetrics(rect);
 
       if (this.applyNativeFadeFrame()) {
         return;
@@ -664,8 +833,12 @@
       if (items.length === 0) return;
       const wrapped = ((index % items.length) + items.length) % items.length;
       try {
-        items[wrapped].focus();
-      } catch (_) {}
+        items[wrapped].focus({ preventScroll: true });
+      } catch (_) {
+        try {
+          items[wrapped].focus();
+        } catch (_) {}
+      }
     }
 
     focusActiveMenuItem() {
@@ -676,9 +849,9 @@
     }
 
     handleMenuKeydown(e) {
-      if (!this.isOpen) return;
+      if (!this.isOpen) return false;
       const items = Array.from(this.menuEl.querySelectorAll('.pqc-item'));
-      if (items.length === 0) return;
+      if (items.length === 0) return false;
 
       const activeEl = this.shadow.activeElement;
       const curIdx = items.indexOf(activeEl);
@@ -686,26 +859,50 @@
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
         this.focusMenuItem(curIdx >= 0 ? curIdx + 1 : 0);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.focusMenuItem(curIdx >= 0 ? curIdx - 1 : items.length - 1);
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.focusMenuItem(0);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.focusMenuItem(items.length - 1);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        this.setOpen(false, { restoreFocus: true });
-      } else if (e.key === 'Tab') {
-        this.setOpen(false);
+        return true;
       }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        this.focusMenuItem(curIdx >= 0 ? curIdx - 1 : items.length - 1);
+        return true;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        this.focusMenuItem(0);
+        return true;
+      }
+      if (e.key === 'End') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        this.focusMenuItem(items.length - 1);
+        return true;
+      }
+      if ((e.key === 'Enter' || e.key === ' ') && curIdx >= 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        items[curIdx].click();
+        return true;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        this.setOpen(false, { restoreFocus: true });
+        return true;
+      }
+      if (e.key === 'Tab') {
+        this.setOpen(false);
+        return false;
+      }
+      return false;
     }
 
     setOpen(open, options) {
@@ -725,8 +922,12 @@
         this.scheduleAutoHide();
         if (opts.restoreFocus) {
           try {
-            this.triggerBtn.focus();
-          } catch (_) {}
+            this.triggerBtn.focus({ preventScroll: true });
+          } catch (_) {
+            try {
+              this.triggerBtn.focus();
+            } catch (_) {}
+          }
         }
       }
     }
@@ -746,9 +947,47 @@
       this.setOpen(false, { restoreFocus: Boolean(viaKeyboard) });
     }
 
+    resolvePendingLabel(snap, pendingHeight) {
+      if (!pendingHeight) return '';
+      const tiers = snap && Array.isArray(snap.tiers) ? snap.tiers : [];
+      const pendingTier = tiers.find((t) => t.height === pendingHeight);
+      return formatQualityLabel(pendingHeight, pendingTier ? pendingTier.frameRate : 0);
+    }
+
     renderTrigger(snap) {
-      this.triggerBtn.textContent = '';
       const display = resolveDisplayQuality(snap, engine.getSettings());
+      const pendingLabel = display.isSwitching
+        ? this.resolvePendingLabel(snap, display.pendingHeight)
+        : '';
+      const pillText =
+        display.isSwitching && pendingLabel
+          ? this.isCompact
+            ? pendingLabel
+            : display.label + ' -> ' + pendingLabel
+          : display.label;
+      const triggerKey =
+        pillText +
+        '|' +
+        (display.isSwitching ? '1' : '0') +
+        '|' +
+        pendingLabel +
+        '|' +
+        display.label;
+      if (triggerKey === this.lastTriggerKey) return;
+      this.lastTriggerKey = triggerKey;
+
+      if (display.isSwitching && pendingLabel) {
+        this.triggerBtn.title = 'Switching to ' + pendingLabel + ' (Shift+Q)';
+        this.triggerBtn.setAttribute(
+          'aria-label',
+          'Switching video quality from ' + display.label + ' to ' + pendingLabel
+        );
+      } else {
+        this.triggerBtn.title = 'Video quality: ' + display.label + ' (Shift+Q)';
+        this.triggerBtn.setAttribute('aria-label', 'Video quality: ' + display.label);
+      }
+
+      this.triggerBtn.textContent = '';
 
       if (display.isSwitching) {
         const spin = document.createElement('span');
@@ -759,7 +998,7 @@
       }
 
       const labelSpan = document.createElement('span');
-      labelSpan.textContent = display.label;
+      labelSpan.textContent = pillText;
       this.triggerBtn.appendChild(labelSpan);
     }
 
@@ -791,6 +1030,34 @@
     }
 
     renderMenu(snap) {
+      const display = resolveDisplayQuality(snap, engine.getSettings());
+      const tiers =
+        snap.tiers && snap.tiers.length > 0
+          ? snap.tiers
+          : QUALITY_PRESETS.filter((h) => h <= 1080).map((h) => ({ height: h, frameRate: 0 }));
+
+      const selectedHeight =
+        snap.policyMode === MODES.AUTO ? 0 : snap.resolvedTarget || snap.preferredHeight;
+      const pendingLabel = this.resolvePendingLabel(snap, display.pendingHeight);
+
+      const menuKey =
+        display.label +
+        '|' +
+        (display.isSwitching ? pendingLabel : '') +
+        '|' +
+        snap.policyMode +
+        '|' +
+        selectedHeight +
+        '|' +
+        snap.playingHeight +
+        '|' +
+        snap.playingFrameRate +
+        '|' +
+        tiers.map((t) => formatQualityLabel(t.height, t.frameRate)).join(',');
+
+      if (menuKey === this.lastMenuKey) return;
+      this.lastMenuKey = menuKey;
+
       const prevItems = Array.from(this.menuEl.querySelectorAll('.pqc-item'));
       const prevFocusedIdx = prevItems.indexOf(this.shadow.activeElement);
 
@@ -801,11 +1068,12 @@
       const title = document.createElement('span');
       title.className = 'pqc-header-title';
       title.textContent = 'Quality';
-      const display = resolveDisplayQuality(snap, engine.getSettings());
       const state = document.createElement('span');
       state.className = 'pqc-header-state';
-      if (display.isSwitching && display.pendingHeight) {
-        state.textContent = display.label + ' -> ' + display.pendingHeight + 'p';
+      if (display.isSwitching && pendingLabel) {
+        state.textContent = display.label + ' -> ' + pendingLabel;
+      } else if (snap.policyMode === MODES.AUTO && snap.playingHeight > 0) {
+        state.textContent = 'Auto - ' + display.label;
       } else {
         state.textContent = display.label;
       }
@@ -815,14 +1083,6 @@
 
       const list = document.createElement('div');
       list.className = 'pqc-list';
-
-      const tiers =
-        snap.tiers && snap.tiers.length > 0
-          ? snap.tiers
-          : QUALITY_PRESETS.filter((h) => h <= 1080).map((h) => ({ height: h }));
-
-      const selectedHeight =
-        snap.policyMode === MODES.AUTO ? 0 : snap.resolvedTarget || snap.preferredHeight;
 
       for (const tier of tiers) {
         const isSelected = snap.policyMode !== MODES.AUTO && tier.height === selectedHeight;
@@ -873,6 +1133,10 @@
         this.syncRafId = null;
       }
       this.detachNativeBarListeners();
+      if (this.resizeObs) {
+        this.resizeObs.disconnect();
+        this.resizeObs = null;
+      }
       if (this.hostChildObs) {
         this.hostChildObs.disconnect();
         this.hostChildObs = null;
@@ -912,54 +1176,98 @@
     }
   }
 
-  document.addEventListener('keydown', (e) => {
-    const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+  function pickMostVisibleSession(players) {
+    const vh = root.innerHeight || 720;
+    const vw = root.innerWidth || 1280;
+    const centerY = vh / 2;
+    let best = null;
+    let bestScore = -1;
 
-    if (e.key === 'Escape') {
-      for (const overlay of overlays.values()) {
-        if (overlay.isOpen) overlay.setOpen(false, { restoreFocus: true });
-      }
-      return;
+    for (const s of players) {
+      if (!s || !s.video || !s.video.isConnected) continue;
+      if (typeof engine.isSessionVisible === 'function' && !engine.isSessionVisible(s)) continue;
+      try {
+        const r = s.video.getBoundingClientRect();
+        const visW = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
+        const visH = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+        const visArea = visW * visH;
+        if (visArea <= 0) continue;
+        const distFromCenter = Math.abs((r.top + r.bottom) / 2 - centerY);
+        const centerBonus = Math.max(0.25, 1 - distFromCenter / vh);
+        const score = visArea * centerBonus;
+        if (score > bestScore) {
+          bestScore = score;
+          best = s;
+        }
+      } catch (_) {}
     }
+    return best;
+  }
 
-    if (e.shiftKey && (e.key === 'Q' || e.key === 'q')) {
-      const players = engine.getPlayers();
-      let targetOverlay = null;
-      for (const ov of overlays.values()) {
-        if (ov.isOpen) {
-          targetOverlay = ov;
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      const target = (e.composedPath && e.composedPath()[0]) || e.target;
+      const tag = target && target.tagName ? target.tagName.toUpperCase() : '';
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        (target && target.isContentEditable)
+      ) {
+        return;
+      }
+
+      let openOverlay = null;
+      for (const overlay of overlays.values()) {
+        if (overlay.isOpen) {
+          openOverlay = overlay;
           break;
         }
       }
-      if (!targetOverlay) {
-        const inModal = players.find(
-          (s) =>
-            s.video && s.video.closest && s.video.closest('[role="dialog"], [aria-modal="true"]')
-        );
-        const playing = players.find((s) => s.video && !s.video.paused);
-        const hovered = players.find((s) => {
-          const ov = overlays.get(s.id);
-          return ov && (ov.isHovering || ov.isHoveringAnchor);
-        });
-        const visible = players.find((s) => {
-          if (!s.video) return false;
-          try {
-            const r = s.video.getBoundingClientRect();
-            return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < (root.innerHeight || 720);
-          } catch (_) {
-            return false;
+
+      if (openOverlay && openOverlay.handleMenuKeydown(e)) {
+        return;
+      }
+
+      if (!openOverlay && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        for (const overlay of overlays.values()) {
+          if (target === overlay.triggerBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+            overlay.setOpen(true, { focusMenu: true });
+            return;
           }
-        });
-        const targetSession = playing || inModal || hovered || visible || players[0];
-        if (targetSession) targetOverlay = overlays.get(targetSession.id) || null;
+        }
       }
-      if (targetOverlay) {
-        e.preventDefault();
-        targetOverlay.toggleMenu({ focusMenu: true, restoreFocus: true });
+
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'Q' || e.key === 'q')) {
+        const players = engine.getPlayers();
+        let targetOverlay = openOverlay;
+        if (!targetOverlay) {
+          const inModal = players.find(
+            (s) =>
+              s.video && s.video.closest && s.video.closest('[role="dialog"], [aria-modal="true"]')
+          );
+          const playing = players.find((s) => s.video && !s.video.paused);
+          const hovered = players.find((s) => {
+            const ov = overlays.get(s.id);
+            return ov && (ov.isHovering || ov.isHoveringAnchor);
+          });
+          const visible = pickMostVisibleSession(players);
+          const targetSession = playing || inModal || hovered || visible || players[0];
+          if (targetSession) targetOverlay = overlays.get(targetSession.id) || null;
+        }
+        if (targetOverlay) {
+          e.preventDefault();
+          e.stopPropagation();
+          targetOverlay.toggleMenu({ focusMenu: true, restoreFocus: true });
+        }
       }
-    }
-  });
+    },
+    true
+  );
 
   engine.subscribe(() => {
     syncOverlays();

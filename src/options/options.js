@@ -21,6 +21,7 @@
     switchInstant: document.getElementById('switch-instant'),
     toggleOverlay: document.getElementById('toggle-overlay'),
     toggleAutohide: document.getElementById('toggle-autohide'),
+    rowAutohide: document.getElementById('row-autohide'),
     btnResetDefaults: document.getElementById('btn-reset-defaults'),
     footerVersion: document.getElementById('footer-version'),
   };
@@ -36,12 +37,12 @@
     }, 1800);
   }
 
-  async function savePatch(patch) {
+  async function savePatch(patch, noticeText) {
     settings = sanitizeSettings(Object.assign({}, settings, patch));
     renderSettings();
     try {
       await chrome.storage.sync.set({ [STORAGE_KEY]: settings });
-      showSavedNotice('Saved');
+      showSavedNotice(noticeText || 'Saved');
     } catch (_) {
       showSavedNotice('Save failed');
     }
@@ -67,6 +68,15 @@
 
     dom.toggleOverlay.checked = settings.showPlayerOverlay;
     dom.toggleAutohide.checked = settings.autoHideOverlay;
+
+    const disabled = !settings.enabled;
+    dom.selectResolution.disabled = disabled;
+    dom.toggleAllowLower.disabled = disabled;
+    dom.switchSmooth.disabled = disabled;
+    dom.switchInstant.disabled = disabled;
+    dom.toggleOverlay.disabled = disabled;
+    dom.toggleAutohide.disabled = disabled || !settings.showPlayerOverlay;
+    dom.rowAutohide.classList.toggle('is-row-disabled', !disabled && !settings.showPlayerOverlay);
   }
 
   function bindEvents() {
@@ -106,8 +116,7 @@
     });
 
     dom.btnResetDefaults.addEventListener('click', () => {
-      savePatch(Object.assign({}, DEFAULT_SETTINGS));
-      showSavedNotice('Defaults restored');
+      savePatch(Object.assign({}, DEFAULT_SETTINGS), 'Defaults restored');
     });
 
     chrome.storage.onChanged.addListener((changes, area) => {
