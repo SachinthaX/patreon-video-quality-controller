@@ -21,6 +21,7 @@
       z-index: 2147483640 !important;
       font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       color: #ffffff;
+      -webkit-font-smoothing: antialiased;
       user-select: none;
       -webkit-user-select: none;
     }
@@ -46,9 +47,14 @@
 
     .pqc-anchor.is-compact .pqc-trigger {
       height: 26px;
-      padding: 0 9px;
+      padding: 0 8px 0 9px;
       gap: 5px;
       font-size: 11.5px;
+    }
+
+    .pqc-anchor.is-compact .pqc-icon-slot {
+      width: 13px;
+      height: 13px;
     }
 
     .pqc-anchor.is-compact .pqc-icon {
@@ -81,54 +87,91 @@
       pointer-events: auto;
       display: inline-flex;
       align-items: center;
+      justify-content: flex-end;
       gap: 6px;
       height: 30px;
-      padding: 0 11px;
+      padding: 0 10px 0 11px;
       border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 9999px;
       background: rgba(0, 0, 0, 0.72);
       color: #ffffff;
       font-size: 12px;
       font-weight: 600;
+      line-height: 1;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
       cursor: pointer;
       transition: background 0.14s ease, border-color 0.14s ease;
       outline: none;
     }
 
     .pqc-trigger:hover,
-    .pqc-trigger:focus-visible {
+    .pqc-trigger:focus-visible,
+    .pqc-anchor.is-open .pqc-trigger {
       background: rgba(20, 20, 20, 0.94);
       border-color: rgba(255, 255, 255, 0.36);
+    }
+
+    .pqc-trigger:active {
+      background: rgba(32, 32, 32, 0.96);
+    }
+
+    .pqc-trigger-label {
+      display: inline-block;
+      line-height: 1;
+    }
+
+    .pqc-icon-slot {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
     }
 
     .pqc-icon {
       width: 14px;
       height: 14px;
+      display: block;
       flex-shrink: 0;
-      transition: transform 0.2s ease;
     }
 
-    .pqc-anchor.is-open .pqc-gear {
-      transform: rotate(45deg);
+    .pqc-icon-slot .pqc-icon {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transform-origin: 50% 50%;
     }
 
-    .pqc-spinner {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      border: 1.8px solid rgba(255, 255, 255, 0.25);
-      border-top-color: #ffffff;
-      animation: pqc-spin 0.7s linear infinite;
-      flex-shrink: 0;
+    .pqc-gear {
+      visibility: visible;
+    }
+
+    .pqc-spinner-svg {
+      visibility: hidden;
+      animation: pqc-spin 0.75s linear infinite;
+      animation-play-state: paused;
+    }
+
+    .pqc-trigger.is-switching .pqc-gear {
+      visibility: hidden;
+    }
+
+    .pqc-trigger.is-switching .pqc-spinner-svg {
+      visibility: visible;
+      animation-play-state: running;
     }
 
     @keyframes pqc-spin {
+      from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
     }
 
     .pqc-menu {
-      pointer-events: auto;
+      pointer-events: none;
       position: absolute;
       right: 0;
       bottom: 38px;
@@ -141,15 +184,16 @@
       border: 1px solid rgba(255, 255, 255, 0.12);
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
       overflow: hidden;
+      contain: layout style;
       opacity: 0;
-      transform: translateY(4px);
-      transition: opacity 0.14s ease, transform 0.14s ease;
+      transition: opacity 0.12s ease, visibility 0s linear 0.12s;
       visibility: hidden;
     }
 
     .pqc-anchor.is-open .pqc-menu {
+      pointer-events: auto;
       opacity: 1;
-      transform: translateY(0);
+      transition: opacity 0.12s ease, visibility 0s linear 0s;
       visibility: visible;
     }
 
@@ -201,9 +245,10 @@
       color: #e5e5e5;
       font-size: 13px;
       font-weight: 500;
+      font-variant-numeric: tabular-nums;
       cursor: pointer;
       text-align: left;
-      transition: background 0.1s ease;
+      transition: background 0.1s ease, color 0.1s ease;
     }
 
     .pqc-item:hover,
@@ -211,6 +256,10 @@
       background: rgba(255, 255, 255, 0.1);
       color: #ffffff;
       outline: none;
+    }
+
+    .pqc-item:active {
+      background: rgba(255, 255, 255, 0.16);
     }
 
     .pqc-item.selected {
@@ -237,10 +286,10 @@
     @media (prefers-reduced-motion: reduce) {
       .pqc-anchor,
       .pqc-trigger,
-      .pqc-icon,
       .pqc-menu,
       .pqc-item {
         transition-duration: 0.01ms !important;
+        transition-delay: 0s !important;
       }
     }
   `;
@@ -254,6 +303,7 @@
     svg.setAttribute('stroke-width', '1.8');
     svg.setAttribute('stroke-linecap', 'round');
     svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('shape-rendering', 'geometricPrecision');
     svg.setAttribute('aria-hidden', 'true');
     for (const child of children) {
       const node = document.createElementNS(SVG_NS, child.tag);
@@ -266,15 +316,30 @@
   }
 
   function createGearIcon() {
-    return createSvg('pqc-icon pqc-gear', '0 0 24 24', [
-      { tag: 'circle', attrs: { cx: '12', cy: '12', r: '3' } },
-      {
-        tag: 'path',
-        attrs: {
-          d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
-        },
-      },
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'pqc-icon pqc-gear');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('stroke', 'none');
+    svg.setAttribute('shape-rendering', 'geometricPrecision');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute(
+      'd',
+      'M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.04 7.04 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.37 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.57 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z'
+    );
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function createSpinnerIcon() {
+    const svg = createSvg('pqc-icon pqc-spinner-svg', '0 0 24 24', [
+      { tag: 'circle', attrs: { cx: '12', cy: '12', r: '9', 'stroke-opacity': '0.25' } },
+      { tag: 'path', attrs: { d: 'M12 3a9 9 0 0 1 9 9' } },
     ]);
+    svg.setAttribute('stroke-width', '2.2');
+    svg.setAttribute('shape-rendering', 'geometricPrecision');
+    return svg;
   }
 
   function createCheckIcon() {
@@ -380,6 +445,18 @@
       this.triggerBtn.title = 'Video quality (Shift+Q)';
       this.triggerBtn.setAttribute('aria-haspopup', 'menu');
       this.triggerBtn.setAttribute('aria-expanded', 'false');
+
+      this.triggerLabelEl = document.createElement('span');
+      this.triggerLabelEl.className = 'pqc-trigger-label';
+
+      this.iconSlotEl = document.createElement('span');
+      this.iconSlotEl.className = 'pqc-icon-slot';
+      this.iconSlotEl.setAttribute('aria-hidden', 'true');
+      this.iconSlotEl.appendChild(createGearIcon());
+      this.iconSlotEl.appendChild(createSpinnerIcon());
+
+      this.triggerBtn.appendChild(this.triggerLabelEl);
+      this.triggerBtn.appendChild(this.iconSlotEl);
 
       this.anchorEl.appendChild(this.menuEl);
       this.anchorEl.appendChild(this.triggerBtn);
@@ -567,8 +644,10 @@
     }
 
     measureNativeBarClearance() {
-      this.nativeBarClearance = 0;
-      if (!this.nativeBar || !this.nativeBar.isConnected) return;
+      if (!this.nativeBar || !this.nativeBar.isConnected) {
+        this.nativeBarClearance = 0;
+        return;
+      }
       try {
         const barRect = this.nativeBar.getBoundingClientRect();
         const hostRect = this.hostEl.getBoundingClientRect();
@@ -908,17 +987,20 @@
     setOpen(open, options) {
       const opts = options || {};
       this.isOpen = Boolean(open);
-      this.anchorEl.classList.toggle('is-open', this.isOpen);
       this.triggerBtn.setAttribute('aria-expanded', String(this.isOpen));
       if (this.isOpen) {
+        // Populate menu content and layout metrics BEFORE toggling .is-open to avoid height-pop shift.
+        this.render();
         if (!this.applyNativeFadeFrame()) {
           this.revealTemporarily();
         }
-        this.render();
+        void this.menuEl.offsetHeight;
+        this.anchorEl.classList.add('is-open');
         if (opts.focusMenu) {
           this.focusActiveMenuItem();
         }
       } else {
+        this.anchorEl.classList.remove('is-open');
         this.scheduleAutoHide();
         if (opts.restoreFocus) {
           try {
@@ -959,12 +1041,7 @@
       const pendingLabel = display.isSwitching
         ? this.resolvePendingLabel(snap, display.pendingHeight)
         : '';
-      const pillText =
-        display.isSwitching && pendingLabel
-          ? this.isCompact
-            ? pendingLabel
-            : display.label + ' -> ' + pendingLabel
-          : display.label;
+      const pillText = display.isSwitching && pendingLabel ? pendingLabel : display.label;
       const triggerKey =
         pillText +
         '|' +
@@ -987,19 +1064,8 @@
         this.triggerBtn.setAttribute('aria-label', 'Video quality: ' + display.label);
       }
 
-      this.triggerBtn.textContent = '';
-
-      if (display.isSwitching) {
-        const spin = document.createElement('span');
-        spin.className = 'pqc-spinner';
-        this.triggerBtn.appendChild(spin);
-      } else {
-        this.triggerBtn.appendChild(createGearIcon());
-      }
-
-      const labelSpan = document.createElement('span');
-      labelSpan.textContent = pillText;
-      this.triggerBtn.appendChild(labelSpan);
+      this.triggerBtn.classList.toggle('is-switching', display.isSwitching);
+      this.triggerLabelEl.textContent = pillText;
     }
 
     buildMenuItem(labelText, isSelected, onClick) {
@@ -1058,10 +1124,10 @@
       if (menuKey === this.lastMenuKey) return;
       this.lastMenuKey = menuKey;
 
+      const prevList = this.menuEl.querySelector('.pqc-list');
+      const prevScrollTop = prevList ? prevList.scrollTop : 0;
       const prevItems = Array.from(this.menuEl.querySelectorAll('.pqc-item'));
       const prevFocusedIdx = prevItems.indexOf(this.shadow.activeElement);
-
-      this.menuEl.textContent = '';
 
       const header = document.createElement('div');
       header.className = 'pqc-header';
@@ -1079,7 +1145,6 @@
       }
       header.appendChild(title);
       header.appendChild(state);
-      this.menuEl.appendChild(header);
 
       const list = document.createElement('div');
       list.className = 'pqc-list';
@@ -1104,7 +1169,11 @@
           this.handleSelectHeight(0, viaKeyboard)
         )
       );
-      this.menuEl.appendChild(list);
+
+      this.menuEl.replaceChildren(header, list);
+      if (prevScrollTop > 0) {
+        list.scrollTop = prevScrollTop;
+      }
 
       if (prevFocusedIdx >= 0) {
         this.focusMenuItem(prevFocusedIdx);

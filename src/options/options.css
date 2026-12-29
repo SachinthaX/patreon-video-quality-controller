@@ -105,6 +105,12 @@ body {
   color: var(--text-muted);
   min-width: 48px;
   text-align: right;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.save-status.is-visible {
+  opacity: 1;
 }
 
 .header-toggle {
@@ -166,6 +172,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
+  transition: opacity 0.15s ease;
 }
 
 .divider {
@@ -184,7 +191,9 @@ body {
 
 .setting-row.clickable {
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition:
+    background 0.12s ease,
+    opacity 0.15s ease;
 }
 
 .setting-row.clickable:hover {
@@ -258,6 +267,13 @@ body {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.select-input:hover {
+  border-color: var(--text-muted);
 }
 
 .select-input:focus-visible {
@@ -283,6 +299,10 @@ body {
 .pill-btn:hover {
   background: var(--panel-hover);
   border-color: var(--text-muted);
+}
+
+.pill-btn:active {
+  background: var(--border);
 }
 
 .pill-btn:focus-visible {
