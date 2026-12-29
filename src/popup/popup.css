@@ -176,6 +176,33 @@ body {
   text-overflow: ellipsis;
 }
 
+.refresh-btn {
+  margin-top: 8px;
+  width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--pill-bg);
+  border-radius: 9999px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.12s ease;
+}
+
+.refresh-btn:hover {
+  opacity: 0.88;
+}
+
+.refresh-btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.refresh-btn[hidden] {
+  display: none;
+}
+
 /* Controls */
 .controls {
   display: flex;

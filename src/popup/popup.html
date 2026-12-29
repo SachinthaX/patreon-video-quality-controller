@@ -22,11 +22,14 @@
           <span class="status-state" id="live-state">Standby</span>
         </div>
         <div class="status-sub" id="live-meta">Open a Patreon video to switch quality</div>
+        <button type="button" class="refresh-btn" id="btn-refresh-tab" hidden>
+          Reload Patreon tab
+        </button>
       </section>
 
       <div class="controls">
         <section class="group">
-          <div class="group-label">Quality</div>
+          <div class="group-label" id="quality-group-label">Quality</div>
           <div class="quality-grid" id="quality-grid" role="group" aria-label="Video quality"></div>
         </section>
       </div>
