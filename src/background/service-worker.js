@@ -58,7 +58,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === 'loading' && changeInfo.url) {
+  if (changeInfo.status === 'loading') {
     tabStates.delete(tabId);
     if (chrome.storage && chrome.storage.session) {
       chrome.storage.session.remove(SESSION_PREFIX + tabId).catch(() => {});
@@ -77,19 +77,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const payload = Object.assign({}, message.payload, {
         updatedAt: Date.now(),
         frameId: sender.frameId || 0,
-        tabTitle: sender.tab && sender.tab.title ? sender.tab.title : '',
-        tabUrl: sender.tab && sender.tab.url ? sender.tab.url : '',
       });
-      const prev = tabStates.get(tabId);
-      const shouldReplace =
-        !prev ||
-        (payload.playerCount || 0) > 0 ||
-        prev.frameId === payload.frameId ||
-        Date.now() - (prev.updatedAt || 0) > 10000;
+      (async () => {
+        try {
+          const prev = await getSessionState(tabId);
+          const shouldReplace =
+            !prev ||
+            (payload.playerCount || 0) > 0 ||
+            prev.frameId === payload.frameId ||
+            Date.now() - (prev.updatedAt || 0) > 10000;
 
-      if (shouldReplace) {
-        saveSessionState(tabId, payload);
-      }
+          if (shouldReplace) {
+            await saveSessionState(tabId, payload);
+          }
+        } catch (_) {}
+        sendResponse({ ok: true });
+      })();
+      return true;
     }
     sendResponse({ ok: true });
     return false;
@@ -97,11 +101,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === MSG.GET_TAB_STATE) {
     (async () => {
-      const tabId = message.tabId;
-      const state = typeof tabId === 'number' ? await getSessionState(tabId) : null;
-      const stored = await chrome.storage.sync.get([STORAGE_KEY]).catch(() => ({}));
-      const settings = sanitizeSettings(stored && stored[STORAGE_KEY]);
-      sendResponse({ ok: true, state, settings });
+      try {
+        const tabId = message.tabId;
+        const state = typeof tabId === 'number' ? await getSessionState(tabId) : null;
+        const stored = await chrome.storage.sync.get([STORAGE_KEY]).catch(() => ({}));
+        const settings = sanitizeSettings(stored && stored[STORAGE_KEY]);
+        sendResponse({ ok: true, state, settings });
+      } catch (_) {
+        sendResponse({ ok: false, state: null, settings: sanitizeSettings(DEFAULT_SETTINGS) });
+      }
     })();
     return true;
   }

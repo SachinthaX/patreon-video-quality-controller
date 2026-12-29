@@ -60,14 +60,35 @@
   let activePlayerId = null;
 
   const listeners = new Set();
+  let changeScheduled = false;
+  let pendingChangeReason = '';
+  let pendingChangeSession = null;
 
   function emitChange(reason, playerSession) {
-    for (const fn of listeners) {
-      try {
-        fn(reason, playerSession || null);
-      } catch (_) {}
+    pendingChangeReason = reason || pendingChangeReason;
+    if (playerSession) pendingChangeSession = playerSession;
+    if (changeScheduled) return;
+    changeScheduled = true;
+
+    const flush = () => {
+      changeScheduled = false;
+      const r = pendingChangeReason;
+      const s = pendingChangeSession;
+      pendingChangeReason = '';
+      pendingChangeSession = null;
+      for (const fn of listeners) {
+        try {
+          fn(r, s);
+        } catch (_) {}
+      }
+      flushStateNow();
+    };
+
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(flush);
+    } else {
+      Promise.resolve().then(flush);
     }
-    flushStateNow();
   }
 
   function postToBridge(type, payload) {
@@ -88,14 +109,15 @@
   // ---------------------------------------------------------------------------
   // 2. Network-layer HLS .m3u8 sniffer & startup variant reorderer
   // ---------------------------------------------------------------------------
+  const BINARY_MEDIA_EXT_RE =
+    /\.(ts|m4s|mp4|m4a|aac|cmfv|cmfa|vtt|jpg|jpeg|png|webp|gif|svg)(?:$|[?#])/i;
+
   function looksLikeHlsUrl(url) {
     if (!url || typeof url !== 'string') return false;
     const lower = url.toLowerCase();
+    if (BINARY_MEDIA_EXT_RE.test(lower)) return false;
     return (
-      lower.includes('.m3u8') ||
-      lower.includes('stream.mux.com') ||
-      lower.includes('mux.com/') ||
-      lower.includes('/playlist')
+      lower.includes('.m3u8') || lower.includes('stream.mux.com/') || lower.includes('/playlist')
     );
   }
 
@@ -126,15 +148,31 @@
   if (typeof root.fetch === 'function') {
     const origFetch = root.fetch;
     root.fetch = async function pqcFetch(input) {
-      const url = typeof input === 'string' ? input : input && input.url ? input.url : '';
+      const url =
+        typeof input === 'string'
+          ? input
+          : input && typeof input.url === 'string'
+            ? input.url
+            : input && typeof input.href === 'string'
+              ? input.href
+              : '';
       const response = await origFetch.apply(this, arguments);
 
       try {
-        const contentType = (response.headers && response.headers.get('content-type')) || '';
+        const contentType = (
+          (response.headers && response.headers.get('content-type')) ||
+          ''
+        ).toLowerCase();
+        const isBinaryMedia =
+          contentType.startsWith('video/') ||
+          contentType.startsWith('audio/') ||
+          contentType.startsWith('image/') ||
+          contentType.includes('application/octet-stream');
         const maybeM3u8 =
-          looksLikeHlsUrl(url) ||
-          contentType.toLowerCase().includes('mpegurl') ||
-          contentType.toLowerCase().includes('x-mpegurl');
+          !isBinaryMedia &&
+          (looksLikeHlsUrl(url) ||
+            contentType.includes('mpegurl') ||
+            contentType.includes('x-mpegurl'));
 
         if (maybeM3u8 && response.ok && response.status === 200) {
           const bodyText = await response.clone().text();
@@ -398,8 +436,11 @@
 
         if (candidate && looksLikeHlsInstance(candidate)) {
           try {
-            if (patchHlsPrototype(Object.getPrototypeOf(candidate))) {
-              Function.prototype.bind = origBind;
+            const proto = Object.getPrototypeOf(candidate);
+            if (patchHlsPrototype(proto) || (proto && patchedHlsProtos.has(proto))) {
+              if (Function.prototype.bind === pqcBootstrapBind) {
+                Function.prototype.bind = origBind;
+              }
             }
             registerCapturedHls(candidate, candidate._media || candidate.media);
           } catch (_) {}
@@ -476,6 +517,20 @@
       if (this.switchClearTimer) clearTimeout(this.switchClearTimer);
       this.switchClearTimer = setTimeout(() => {
         if (!this.destroyed && this.isSwitching) {
+          if (this.restoreCapAbrAfterSwitch) {
+            this.restoreCapAbrAfterSwitch = false;
+            const policy = this.getEffectivePolicy();
+            if (
+              policy.mode === MODES.CAP &&
+              this.engine &&
+              this.engine.type === 'hls.js' &&
+              this.engine.hls
+            ) {
+              try {
+                this.engine.hls.nextLevel = -1;
+              } catch (_) {}
+            }
+          }
           this.clearSwitchingState();
           emitChange('switch-timeout', this);
         }
@@ -1003,6 +1058,7 @@
                 this.restoreCapAbrAfterSwitch = false;
                 hls.autoLevelCapping = -1;
                 if (policy.switchStyle === SWITCH_STYLES.INSTANT && userInitiated) {
+                  this.pendingPausedRefresh = Boolean(this.video && this.video.paused);
                   hls.currentLevel = capIdx;
                 } else {
                   hls.nextLevel = capIdx;
@@ -1186,6 +1242,15 @@
       if (!videoEl.isConnected) session.destroy();
     }
 
+    if (discoveredHlsPool.size > 0) {
+      for (const h of discoveredHlsPool) {
+        const m = h && (h._media || h.media);
+        if (m && !m.isConnected) {
+          discoveredHlsPool.delete(h);
+        }
+      }
+    }
+
     for (const videoEl of found) {
       if (playerMap.has(videoEl)) continue;
       const session = new PlayerSession(videoEl);
@@ -1205,7 +1270,10 @@
         scanForVideos();
       });
     }
-    setInterval(scanForVideos, 3000);
+    setInterval(() => {
+      if (document.hidden && !document.pictureInPictureElement) return;
+      scanForVideos();
+    }, 3000);
   }
 
   // ---------------------------------------------------------------------------

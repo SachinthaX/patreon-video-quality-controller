@@ -38,6 +38,8 @@
 
   const VALID_MODES = new Set(['auto', 'cap', 'lock']);
   const VALID_SWITCH_STYLES = new Set(['smooth', 'instant']);
+  const VALID_EMBED_PROVIDERS = new Set(['YouTube', 'Vimeo']);
+  const IS_TOP_FRAME = window === window.top;
 
   function sanitizeSettings(raw) {
     const input = raw && typeof raw === 'object' ? raw : {};
@@ -75,6 +77,70 @@
       autoHideOverlay: Boolean(merged.autoHideOverlay),
       enabled: Boolean(merged.enabled),
     };
+  }
+
+  function clampInt(val, min, max) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  }
+
+  function sanitizePlayerSnapshot(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const tiers = [];
+    if (Array.isArray(raw.tiers)) {
+      const limit = Math.min(raw.tiers.length, 16);
+      for (let i = 0; i < limit; i++) {
+        const t = raw.tiers[i];
+        if (!t || typeof t !== 'object') continue;
+        const height = clampInt(t.height, 0, 8640);
+        if (height <= 0) continue;
+        const fps = Number(t.frameRate);
+        tiers.push({
+          height,
+          frameRate: Number.isFinite(fps) && fps >= 0 && fps <= 240 ? fps : 0,
+        });
+      }
+    }
+    const playingFps = Number(raw.playingFrameRate);
+    return {
+      id: typeof raw.id === 'string' ? raw.id.slice(0, 64) : '',
+      playingHeight: clampInt(raw.playingHeight, 0, 8640),
+      playingFrameRate:
+        Number.isFinite(playingFps) && playingFps >= 0 && playingFps <= 240 ? playingFps : 0,
+      videoWidth: clampInt(raw.videoWidth, 0, 15360),
+      videoHeight: clampInt(raw.videoHeight, 0, 8640),
+      isPlaying: Boolean(raw.isPlaying),
+      isSwitching: Boolean(raw.isSwitching),
+      pendingTargetHeight: clampInt(raw.pendingTargetHeight, 0, 8640),
+      policyMode: VALID_MODES.has(raw.policyMode) ? raw.policyMode : DEFAULT_SETTINGS.mode,
+      preferredHeight: clampInt(raw.preferredHeight, 0, 8640),
+      resolvedTarget: clampInt(raw.resolvedTarget, 0, 8640),
+      tiers,
+    };
+  }
+
+  function sanitizeStatePayload(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const embedProvider = VALID_EMBED_PROVIDERS.has(raw.embedProvider) ? raw.embedProvider : null;
+    return {
+      playerCount: clampInt(raw.playerCount, 0, 100),
+      activePlayer: sanitizePlayerSnapshot(raw.activePlayer),
+      embedProvider,
+    };
+  }
+
+  function settingsEqual(a, b) {
+    if (!a || !b) return false;
+    return (
+      a.mode === b.mode &&
+      a.preferredHeight === b.preferredHeight &&
+      a.allowLowerQuality === b.allowLowerQuality &&
+      a.switchStyle === b.switchStyle &&
+      a.showPlayerOverlay === b.showPlayerOverlay &&
+      a.autoHideOverlay === b.autoHideOverlay &&
+      a.enabled === b.enabled
+    );
   }
 
   let currentSettings = Object.assign({}, DEFAULT_SETTINGS);
@@ -144,9 +210,10 @@
 
     if (type === MSG.UPDATE_SETTINGS && payload && typeof payload === 'object') {
       const next = sanitizeSettings(Object.assign({}, currentSettings, payload));
+      const changed = !settingsEqual(currentSettings, next);
       currentSettings = next;
       mirrorToLocalCache(next);
-      if (isContextValid()) {
+      if (changed && isContextValid()) {
         try {
           chrome.storage.sync.set({ [STORAGE_KEY]: next }).catch(() => {});
         } catch (_) {}
@@ -155,7 +222,9 @@
     }
 
     if (type === MSG.STATE_UPDATE && payload && typeof payload === 'object') {
-      lastState = payload;
+      const cleanState = sanitizeStatePayload(payload);
+      if (!cleanState) return;
+      lastState = cleanState;
       if (pendingPingResolvers.length > 0) {
         const resolvers = pendingPingResolvers.splice(0);
         for (const resolve of resolvers) {
@@ -167,10 +236,7 @@
           chrome.runtime
             .sendMessage({
               type: MSG.REPORT_STATE,
-              payload: Object.assign({}, payload, {
-                settings: currentSettings,
-                enabled: currentSettings.enabled,
-              }),
+              payload: cleanState,
             })
             .catch(() => {});
         } catch (_) {}
@@ -203,22 +269,29 @@
           enabled: true,
         })
       );
+      const changed = !settingsEqual(currentSettings, next);
       currentSettings = next;
       mirrorToLocalCache(next);
       postToMain(MSG.SET_TAB_QUALITY, {
         mode: next.mode,
         preferredHeight: next.preferredHeight,
       });
-      if (isContextValid()) {
+      if (IS_TOP_FRAME && changed && isContextValid()) {
         try {
           chrome.storage.sync.set({ [STORAGE_KEY]: next }).catch(() => {});
         } catch (_) {}
       }
-      sendResponse({ ok: true, settings: next });
+      if (IS_TOP_FRAME || (lastState && lastState.playerCount > 0)) {
+        sendResponse({ ok: true, settings: next });
+      }
       return false;
     }
 
     if (message.type === MSG.GET_TAB_STATE) {
+      // Avoid letting empty subframes race and overwrite top-frame player state.
+      if (!IS_TOP_FRAME && (!lastState || (!lastState.playerCount && !lastState.embedProvider))) {
+        return false;
+      }
       let replied = false;
       const reply = (state) => {
         if (replied) return;

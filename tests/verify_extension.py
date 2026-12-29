@@ -253,8 +253,13 @@ def check_security_patterns(js_files):
         with open(full, "r", encoding="utf-8") as f:
             src = f.read()
         assert ".innerHTML" not in src, f"Security violation: .innerHTML used in {rel}"
+        assert ".outerHTML" not in src, f"Security violation: .outerHTML used in {rel}"
+        assert "insertAdjacentHTML(" not in src, f"Security violation: insertAdjacentHTML() used in {rel}"
+        assert "document.write(" not in src, f"Security violation: document.write() used in {rel}"
         assert "eval(" not in src, f"Security violation: eval() used in {rel}"
-        assert "postMessage(" not in src or ", '*'" not in src, f"Security violation: wildcard postMessage('*', ...) in {rel}"
+        assert "new Function(" not in src, f"Security violation: new Function() used in {rel}"
+        if "postMessage(" in src:
+            assert ", '*'" not in src and ', "*"' not in src, f"Security violation: wildcard postMessage('*', ...) in {rel}"
 
 
 def check_dom_bindings(html_rel, js_rel):

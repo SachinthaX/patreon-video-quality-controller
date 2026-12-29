@@ -33,6 +33,8 @@ def build_zip() -> str:
             base = os.path.join(ROOT, folder)
             for dirpath, _, filenames in os.walk(base):
                 for fn in sorted(filenames):
+                    if fn.startswith(".") or fn in ("Thumbs.db", "desktop.ini"):
+                        continue
                     full = os.path.join(dirpath, fn)
                     arcname = os.path.relpath(full, ROOT).replace("\\", "/")
                     zf.write(full, arcname)

@@ -186,4 +186,143 @@ test('transformMasterPlaylist is a no-op when disabled or Auto', () => {
   assert.strictEqual(offRes.modified, false);
 });
 
+console.log('3. Testing bridge.js (cross-world settings parity & STATE_UPDATE sanitization)...');
+
+function createBridgeHarness() {
+  const listeners = { windowMessage: [], runtimeMessage: [], storageChanged: [] };
+  const postedToMain = [];
+  const sentToRuntime = [];
+  const syncWrites = [];
+  const localStore = new Map();
+
+  const win = {
+    location: { origin: 'https://www.patreon.com' },
+    localStorage: {
+      setItem: (k, v) => localStore.set(k, String(v)),
+      getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
+    },
+    postMessage: (data, origin) => postedToMain.push({ data, origin }),
+    addEventListener: (evt, fn) => {
+      if (evt === 'message') listeners.windowMessage.push(fn);
+    },
+  };
+  win.top = win;
+
+  const sandbox = {
+    window: win,
+    setTimeout,
+    clearTimeout,
+    chrome: {
+      runtime: {
+        id: 'test-ext-id',
+        sendMessage: (msg) => {
+          sentToRuntime.push(msg);
+          return Promise.resolve({ ok: true });
+        },
+        onMessage: {
+          addListener: (fn) => listeners.runtimeMessage.push(fn),
+        },
+      },
+      storage: {
+        sync: {
+          get: () => Promise.resolve({}),
+          set: (obj) => {
+            syncWrites.push(obj);
+            return Promise.resolve();
+          },
+        },
+        onChanged: {
+          addListener: (fn) => listeners.storageChanged.push(fn),
+        },
+      },
+    },
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  const code = fs.readFileSync(path.join(ROOT, 'src/page/bridge.js'), 'utf8');
+  vm.runInContext(code, sandbox, { filename: 'src/page/bridge.js' });
+
+  return { win, listeners, postedToMain, sentToRuntime, syncWrites, localStore };
+}
+
+test('bridge.js sanitizes UPDATE_SETTINGS identically to constants.js and skips no-op writes', () => {
+  const h = createBridgeHarness();
+  const dispatchMain = (type, payload, originOverride) => {
+    for (const fn of h.listeners.windowMessage) {
+      fn({
+        source: h.win,
+        origin: originOverride || 'https://www.patreon.com',
+        data: { channel: S.MESSAGE_CHANNEL, source: 'main', type, payload },
+      });
+    }
+  };
+
+  // Cross-origin message must be ignored
+  dispatchMain(S.MSG.UPDATE_SETTINGS, { mode: 'lock', preferredHeight: 1080 }, 'https://evil.com');
+  assert.strictEqual(h.syncWrites.length, 0);
+
+  // Valid update with legacy fields must match constants.js sanitizeSettings output
+  const sample = {
+    mode: 'lock',
+    preferredHeight: 720,
+    allowLowerQuality: false,
+    switchStyle: 'seamless',
+    extraInjectedKey: 'should-be-stripped',
+  };
+  dispatchMain(S.MSG.UPDATE_SETTINGS, sample);
+  assert.strictEqual(h.syncWrites.length, 1);
+  assert.deepStrictEqual(
+    Object.assign({}, h.syncWrites[0][S.STORAGE_KEY]),
+    Object.assign({}, S.sanitizeSettings(sample))
+  );
+
+  // Identical repeat must not trigger redundant chrome.storage.sync write
+  dispatchMain(S.MSG.UPDATE_SETTINGS, sample);
+  assert.strictEqual(h.syncWrites.length, 1);
+});
+
+test('bridge.js sanitizes untrusted STATE_UPDATE payloads before reporting to service worker', () => {
+  const h = createBridgeHarness();
+  const hugeTiers = Array.from({ length: 50 }, (_, i) => ({
+    height: 1080 + i,
+    frameRate: 60,
+    evil: 'x',
+  }));
+  for (const fn of h.listeners.windowMessage) {
+    fn({
+      source: h.win,
+      origin: 'https://www.patreon.com',
+      data: {
+        channel: S.MESSAGE_CHANNEL,
+        source: 'main',
+        type: S.MSG.STATE_UPDATE,
+        payload: {
+          playerCount: 9999,
+          embedProvider: 'InjectedProvider',
+          activePlayer: {
+            id: 'p1',
+            playingHeight: 99999,
+            playingFrameRate: 500,
+            policyMode: 'invalid-mode',
+            tiers: hugeTiers,
+          },
+          extraField: 'drop-me',
+        },
+      },
+    });
+  }
+
+  assert.strictEqual(h.sentToRuntime.length, 1);
+  const reported = h.sentToRuntime[0].payload;
+  assert.strictEqual(reported.playerCount, 100);
+  assert.strictEqual(reported.embedProvider, null);
+  assert.strictEqual(reported.extraField, undefined);
+  assert.strictEqual(reported.activePlayer.playingHeight, 8640);
+  assert.strictEqual(reported.activePlayer.playingFrameRate, 0);
+  assert.strictEqual(reported.activePlayer.policyMode, 'cap');
+  assert.strictEqual(reported.activePlayer.tiers.length, 16);
+  assert.strictEqual(reported.activePlayer.tiers[0].evil, undefined);
+});
+
 console.log('\nALL ' + passed + ' UNIT TESTS PASSED!');
