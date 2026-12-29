@@ -6,7 +6,7 @@
 
 A minimal Manifest V3 browser extension that adds a Patreon-native video quality selector with seamless mid-playback switching to Patreon's desktop web video player.
 
-Supports Chrome, Edge, Brave, and Opera (Chromium 111+). Runs 100% locally with zero tracking and no build step.
+Supports Chrome, Edge, Brave, Opera (Chromium 111+), and Firefox 128+ (via Firefox MV3 package). Runs 100% locally with zero tracking and no build step.
 
 ---
 
@@ -87,10 +87,11 @@ python tests/verify_extension.py
 node tests/unit_tests.js
 ```
 
-Build a clean runtime-only `.zip` archive in `dist/`:
+Build a clean runtime-only `.zip` archive in `dist/` (Chromium by default, or pass `--target firefox` / `--target all`):
 
 ```bash
 python scripts/package_release.py
+python scripts/package_release.py --target firefox
 ```
 
 Pushing a `v*` tag automatically runs all checks in GitHub Actions and publishes the built `.zip` to GitHub Releases. For offline UI and HLS switching checks, open `tests/test_harness.html` directly in Chrome.
@@ -107,7 +108,8 @@ Pushing a `v*` tag automatically runs all checks in GitHub Actions and publishes
 │   ├── page/
 │   │   ├── bridge.js                 # ISOLATED <-> MAIN world storage bridge
 │   │   ├── manifest-parser.js        # HLS .m3u8 parser and startup reorderer
-│   │   ├── hls-engine.js             # HLS.js capture and seamless quality switcher
+│   │   ├── hls-capture.js            # Network .m3u8 sniffer and private hls.js capture
+│   │   ├── hls-engine.js             # Per-video quality policy and seamless switcher
 │   │   └── player-ui.js              # Shadow DOM in-player quality selector
 │   ├── popup/                        # Compact toolbar popup
 │   └── options/                      # Settings page

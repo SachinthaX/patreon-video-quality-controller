@@ -3,7 +3,9 @@
  * Manages per-tab player state (backed by chrome.storage.session across SW sleep)
  * for the toolbar popup.
  */
-importScripts('../shared/constants.js');
+if (typeof importScripts === 'function' && !globalThis.__PQC_SHARED__) {
+  importScripts('../shared/constants.js');
+}
 
 const { STORAGE_KEY, DEFAULT_SETTINGS, MSG, sanitizeSettings } = globalThis.__PQC_SHARED__;
 

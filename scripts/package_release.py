@@ -1,7 +1,10 @@
 """
-Packages only runtime Chrome extension files (manifest.json, icons/, src/)
-into a clean release zip inside dist/ ready for GitHub Releases or Chrome Web Store.
+Packages only runtime extension files (manifest.json, LICENSE, icons/, src/)
+into clean release archives inside dist/ ready for GitHub Releases,
+Chrome Web Store (--target chrome), or Firefox Add-ons (--target firefox).
 """
+import argparse
+import copy
 import json
 import os
 import zipfile
@@ -9,20 +12,50 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST_DIR = os.path.join(ROOT, "dist")
 INCLUDE_DIRS = ("icons", "src")
-INCLUDE_FILES = ("manifest.json", "LICENSE")
+INCLUDE_FILES = ("LICENSE",)
+FIREFOX_ADDON_ID = "patreon-video-quality-controller@sachinthax.github.io"
+FIREFOX_MIN_VERSION = "128.0"
 
 
-def build_zip() -> str:
+def build_target_manifest(base_manifest: dict, target: str) -> dict:
+    manifest = copy.deepcopy(base_manifest)
+    if target == "firefox":
+        manifest.pop("minimum_chrome_version", None)
+        manifest["background"] = {
+            "scripts": [
+                "src/shared/constants.js",
+                "src/background/service-worker.js",
+            ]
+        }
+        manifest["browser_specific_settings"] = {
+            "gecko": {
+                "id": FIREFOX_ADDON_ID,
+                "strict_min_version": FIREFOX_MIN_VERSION,
+            }
+        }
+    return manifest
+
+
+def build_zip(target: str = "chrome") -> str:
     with open(os.path.join(ROOT, "manifest.json"), "r", encoding="utf-8") as f:
-        manifest = json.load(f)
+        base_manifest = json.load(f)
 
-    version = manifest["version"]
+    version = base_manifest["version"]
     os.makedirs(DIST_DIR, exist_ok=True)
-    zip_name = f"patreon-video-quality-controller-v{version}.zip"
+    suffix = "-firefox" if target == "firefox" else ""
+    zip_name = f"patreon-video-quality-controller-v{version}{suffix}.zip"
     zip_path = os.path.join(DIST_DIR, zip_name)
 
+    target_manifest = build_target_manifest(base_manifest, target)
     file_count = 0
+
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        if target == "chrome":
+            zf.write(os.path.join(ROOT, "manifest.json"), "manifest.json")
+        else:
+            zf.writestr("manifest.json", json.dumps(target_manifest, indent=2) + "\n")
+        file_count += 1
+
         for rel in INCLUDE_FILES:
             full = os.path.join(ROOT, rel)
             if os.path.isfile(full):
@@ -45,5 +78,19 @@ def build_zip() -> str:
     return zip_path
 
 
+def main():
+    parser = argparse.ArgumentParser(description="Package extension release archives.")
+    parser.add_argument(
+        "--target",
+        choices=("chrome", "firefox", "all"),
+        default="chrome",
+        help="Target browser archive to build (default: chrome).",
+    )
+    args = parser.parse_args()
+    targets = ("chrome", "firefox") if args.target == "all" else (args.target,)
+    for target in targets:
+        build_zip(target)
+
+
 if __name__ == "__main__":
-    build_zip()
+    main()
