@@ -39,6 +39,7 @@
   let showSyncingNotice = false;
   let needsTabRefresh = false;
   let pollTimer = null;
+  let lastGridKey = '';
   let settings = sanitizeSettings(DEFAULT_SETTINGS);
   let tabState = null;
 
@@ -213,7 +214,22 @@
         ? 0
         : (active && (active.resolvedTarget || active.preferredHeight)) || settings.preferredHeight;
 
-    dom.qualityGrid.textContent = '';
+    const gridKey =
+      (settings.enabled ? '1' : '0') +
+      '|' +
+      effectiveMode +
+      '|' +
+      selectedHeight +
+      '|' +
+      visibleTiers.map((t) => formatQualityLabel(t.height, t.frameRate)).join(',');
+
+    if (gridKey === lastGridKey) return;
+    lastGridKey = gridKey;
+
+    const prevButtons = Array.from(dom.qualityGrid.querySelectorAll('.q-btn'));
+    const prevFocusedIdx = prevButtons.indexOf(document.activeElement);
+
+    const fragment = document.createDocumentFragment();
 
     for (const tier of visibleTiers) {
       const btn = document.createElement('button');
@@ -235,7 +251,7 @@
         selectQuality(nextMode, tier.height);
       });
 
-      dom.qualityGrid.appendChild(btn);
+      fragment.appendChild(btn);
     }
 
     const isAutoSelected = effectiveMode === MODES.AUTO;
@@ -259,7 +275,18 @@
       selectQuality(MODES.AUTO, 0);
     });
 
-    dom.qualityGrid.appendChild(autoBtn);
+    fragment.appendChild(autoBtn);
+    dom.qualityGrid.replaceChildren(fragment);
+
+    if (prevFocusedIdx >= 0 && settings.enabled) {
+      const nextButtons = dom.qualityGrid.querySelectorAll('.q-btn');
+      const targetBtn = nextButtons[Math.min(prevFocusedIdx, nextButtons.length - 1)];
+      if (targetBtn) {
+        try {
+          targetBtn.focus();
+        } catch (_) {}
+      }
+    }
   }
 
   function render() {

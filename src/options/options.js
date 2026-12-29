@@ -31,9 +31,10 @@
 
   function showSavedNotice(text) {
     dom.saveStatus.textContent = text || 'Saved';
+    dom.saveStatus.classList.add('is-visible');
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      dom.saveStatus.textContent = '';
+      dom.saveStatus.classList.remove('is-visible');
     }, 1800);
   }
 
