@@ -10,7 +10,8 @@ All notable changes to **Patreon Video Quality Controller** are documented here.
 - First-run "Reload Patreon tab" prompt in the toolbar popup when the extension is installed or reloaded while a Patreon tab is already open.
 - Firefox 128+ MV3 packaging target (`python scripts/package_release.py --target firefox` / `--target all`) with dual Service Worker + Event Page background compatibility.
 - Modularized network `.m3u8` interception and private `hls.js` capture into `src/page/hls-capture.js`.
-- Expanded zero-dependency Node.js unit test suite to 19 tests covering `bridge.js` security sanitization and parity, `hls-capture.js` URL filtering and self-unhooking capture, and `hls-engine.js` CAP/LOCK/Auto switching and per-tab isolation.
+- Expanded zero-dependency Node.js unit test suite to 20 tests covering `bridge.js` security sanitization and parity, `hls-capture.js` URL filtering and self-unhooking capture, and `hls-engine.js` CAP/LOCK/Auto switching, per-tab isolation, and fallback recursion safety.
+- Upgraded Settings page README screenshot to 3x Retina resolution (`docs/settings.png`).
 
 ### Changed
 
@@ -24,8 +25,8 @@ All notable changes to **Patreon Video Quality Controller** are documented here.
 - Excluded binary media segments (`.m4s`, `.ts`, `.mp4`, `.aac`, `.vtt`, images) from `fetch`/`XHR` `.m3u8` sniffing to prevent unnecessary buffering and decoding overhead.
 - Sanitized untrusted `MAIN`-world `STATE_UPDATE` payloads in `bridge.js`, hardened Patreon hostname checks in `popup.js` with `URL` parsing, and expanded static security checks in `tests/verify_extension.py`.
 - Fixed MV3 service worker wakeup race on `REPORT_STATE`, cleared stale tab state on same-URL reloads, prevented empty subframes from hijacking `GET_TAB_STATE`, and removed unused `tabTitle`/`tabUrl` session storage fields.
-- Fixed `Esc` closing Patreon's "Show more" modal behind an open quality menu, guarded `Shift + Q` against `Ctrl`/`Cmd`/`Alt` shortcuts, and blocked `dblclick` on the quality pill/menu from toggling fullscreen.
-- Restored `hls.nextLevel = -1` on `Smooth` + `CAP` switch timeout and added missing paused-frame preview refresh on unsorted-level instant switches.
+- Fixed `ArrowUp`/`ArrowDown` keyboard navigation inside the open quality menu being swallowed by Patreon's capture-phase player wrapper listener, fixed `Esc` closing Patreon's "Show more" modal behind an open menu, weighted `Shift + Q` toward the most centered visible `/feed` video with `preventScroll`, guarded `Shift + Q` against `Ctrl`/`Cmd`/`Alt` shortcuts, and blocked `dblclick` on the quality pill/menu from toggling fullscreen.
+- Prevented mutual recursion between `tryDiscoverEngine()` and `applyQualityPolicy()` on fallback HLS mocks, silenced `file://` `postMessage` warnings in the offline harness, restored `hls.nextLevel = -1` on `Smooth` + `CAP` switch timeout, and added missing paused-frame preview refresh on unsorted-level instant switches.
 
 ## [1.4.0] - 2026-12-29
 

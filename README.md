@@ -40,13 +40,18 @@ Supports Chrome, Edge, Brave, Opera (Chromium 111+), and Firefox 128+ (via Firef
 
 ## Installation
 
-### From ZIP Archive
+### Chrome, Edge, Brave, Opera (Chromium 111+)
 
-1. Download the latest archive from [Releases](https://github.com/SachinthaX/patreon-video-quality-controller/releases) or [main.zip](https://github.com/SachinthaX/patreon-video-quality-controller/archive/refs/heads/main.zip).
+1. Download `patreon-video-quality-controller-v*.zip` from [Releases](https://github.com/SachinthaX/patreon-video-quality-controller/releases) or [main.zip](https://github.com/SachinthaX/patreon-video-quality-controller/archive/refs/heads/main.zip).
 2. Extract the archive to a permanent local directory.
 3. Navigate to `chrome://extensions` in your browser.
 4. Enable **Developer mode** in the top-right corner.
 5. Click **Load unpacked** and select the folder containing `manifest.json`.
+
+### Firefox (128+)
+
+1. Download `patreon-video-quality-controller-v*-firefox.zip` from [Releases](https://github.com/SachinthaX/patreon-video-quality-controller/releases) (or build it locally with `python scripts/package_release.py --target firefox`).
+2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select the downloaded `.zip` (or extract and select `manifest.json`).
 
 ### From Source (Git)
 
