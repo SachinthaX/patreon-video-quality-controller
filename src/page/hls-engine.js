@@ -494,6 +494,7 @@
       this.discoveryTicks = 0;
       this.discoveryTimer = setInterval(() => this.tryDiscoverEngine(), 350);
 
+      observeVideoVisibility(videoEl);
       this.bindVideoEvents();
       this.tryDiscoverEngine();
     }
@@ -1187,6 +1188,7 @@
         discoveredHlsPool.delete(this.hlsHandlers.hls);
       }
       this.detachHlsListeners();
+      unobserveVideoVisibility(this.video);
       playerMap.delete(this.video);
       if (activePlayerId === this.id) activePlayerId = null;
       emitChange('player-removed', this);
@@ -1194,10 +1196,63 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 5. Targeted Video Scanner (avoids expensive querySelectorAll('*') sweeps)
+  // 5. Targeted Video Scanner & Layout-Free Viewport Visibility Observer
   // ---------------------------------------------------------------------------
   const VIDEO_HOST_SELECTOR = 'video, mux-player, mux-video, hls-video';
+  const RELEVANT_TAGS = new Set(['VIDEO', 'MUX-PLAYER', 'MUX-VIDEO', 'HLS-VIDEO', 'IFRAME']);
   const observedRoots = new WeakSet();
+  const viewportVisibleMap = new WeakMap();
+
+  const viewportObserver =
+    typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              viewportVisibleMap.set(entry.target, Boolean(entry.isIntersecting));
+            }
+          },
+          { threshold: 0 }
+        )
+      : null;
+
+  function observeVideoVisibility(videoEl) {
+    if (!viewportObserver || !videoEl) return;
+    try {
+      viewportObserver.observe(videoEl);
+    } catch (_) {}
+  }
+
+  function unobserveVideoVisibility(videoEl) {
+    if (!videoEl) return;
+    viewportVisibleMap.delete(videoEl);
+    if (!viewportObserver) return;
+    try {
+      viewportObserver.unobserve(videoEl);
+    } catch (_) {}
+  }
+
+  function hasRelevantNode(nodeList) {
+    if (!nodeList || nodeList.length === 0) return false;
+    for (let i = 0; i < nodeList.length; i++) {
+      const node = nodeList[i];
+      if (!node || node.nodeType !== 1) continue;
+      if (node.classList && node.classList.contains('pqc-overlay-host')) continue;
+      if (RELEVANT_TAGS.has(node.tagName) || node.childElementCount > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isVideoRelevantMutation(mutations) {
+    for (let i = 0; i < mutations.length; i++) {
+      const m = mutations[i];
+      if (hasRelevantNode(m.addedNodes) || hasRelevantNode(m.removedNodes)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   function walkForVideos(rootNode, found) {
     if (!rootNode || !rootNode.querySelectorAll) return;
@@ -1218,7 +1273,11 @@
     if (!targetRoot || observedRoots.has(targetRoot)) return;
     observedRoots.add(targetRoot);
     try {
-      const obs = new MutationObserver(() => scheduleScan());
+      const obs = new MutationObserver((mutations) => {
+        if (isVideoRelevantMutation(mutations)) {
+          scheduleScan();
+        }
+      });
       obs.observe(targetRoot, { childList: true, subtree: true });
     } catch (_) {}
   }
@@ -1354,6 +1413,9 @@
 
   function isSessionVisibleInViewport(session) {
     if (!session || !session.video || !session.video.isConnected) return false;
+    if (viewportVisibleMap.has(session.video)) {
+      return viewportVisibleMap.get(session.video);
+    }
     try {
       const r = session.video.getBoundingClientRect();
       const vw = root.innerWidth || 1280;
@@ -1502,6 +1564,7 @@
   const engineApi = Object.freeze({
     getSettings: () => Object.assign({}, getTabEffectiveSettings()),
     getPlayers: () => Array.from(playerMap.values()),
+    isSessionVisible: isSessionVisibleInViewport,
     setPlayerQuality: (session, mode, preferredHeight) => {
       setTabQualitySelection(mode, preferredHeight, session || null, true);
     },

@@ -38,8 +38,22 @@
   let hasLoadedTabState = false;
   let showSyncingNotice = false;
   let needsTabRefresh = false;
+  let pollTimer = null;
   let settings = sanitizeSettings(DEFAULT_SETTINGS);
   let tabState = null;
+
+  function scheduleNextPoll() {
+    clearTimeout(pollTimer);
+    if (!isPatreonTab) return;
+    const isSwitching = Boolean(
+      tabState && tabState.activePlayer && tabState.activePlayer.isSwitching
+    );
+    const delay = isSwitching ? 1200 : 4000;
+    pollTimer = setTimeout(async () => {
+      await refreshTabState();
+      scheduleNextPoll();
+    }, delay);
+  }
 
   function openOptionsTab() {
     if (chrome.runtime && typeof chrome.runtime.openOptionsPage === 'function') {
@@ -345,7 +359,9 @@
         if (changes[key] && changes[key].newValue) {
           tabState = changes[key].newValue;
           hasLoadedTabState = true;
+          needsTabRefresh = false;
           render();
+          scheduleNextPoll();
         }
       } else if (area === 'sync' && changes[STORAGE_KEY]) {
         settings = sanitizeSettings(changes[STORAGE_KEY].newValue);
@@ -353,7 +369,7 @@
       }
     });
 
-    setInterval(refreshTabState, 1500);
+    scheduleNextPoll();
   }
 
   init();

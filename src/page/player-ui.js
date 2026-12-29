@@ -339,7 +339,10 @@
       this.nativeBar = null;
       this.nativeBarObs = null;
       this.hostChildObs = null;
+      this.resizeObs = null;
       this.observedHost = null;
+      this.videoSize = null;
+      this.nativeBarClearance = 0;
       this.isCompact = false;
       this.lastTriggerKey = '';
       this.lastMenuKey = '';
@@ -431,6 +434,8 @@
     }
 
     syncFullscreenMount() {
+      this.videoSize = null;
+      this.nativeBarClearance = 0;
       const fsEl = document.fullscreenElement;
       if (fsEl) {
         const containsVideo =
@@ -441,11 +446,13 @@
 
         if (containsVideo) {
           this.mountInto(fsEl.shadowRoot ? fsEl.shadowRoot : fsEl);
+          this.updateVisibility();
           return;
         }
       }
       if (this.normalContainer && this.normalContainer.isConnected) {
         this.mountInto(this.normalContainer);
+        this.updateVisibility();
       }
     }
 
@@ -526,8 +533,61 @@
       document.addEventListener('fullscreenchange', this.onFullscreen);
 
       this.onNativeBarTransition = () => this.startNativeFadeSync(420);
+      this.attachResizeObserver();
       this.attachNativeControlsSync();
       this.scheduleAutoHide();
+    }
+
+    attachResizeObserver() {
+      if (typeof ResizeObserver !== 'function' || this.resizeObs) return;
+      try {
+        this.resizeObs = new ResizeObserver((entries) => {
+          if (this.destroyed) return;
+          let needsVisibilityUpdate = false;
+          let needsBarMeasure = false;
+          for (const entry of entries) {
+            if (entry.target === this.session.video) {
+              const cr = entry.contentRect;
+              this.videoSize = {
+                width: Math.round(cr.width),
+                height: Math.round(cr.height),
+              };
+              needsVisibilityUpdate = true;
+            } else if (entry.target === this.nativeBar) {
+              needsBarMeasure = true;
+            }
+          }
+          if (needsBarMeasure) {
+            this.measureNativeBarClearance();
+            needsVisibilityUpdate = true;
+          }
+          if (needsVisibilityUpdate) {
+            this.updateVisibility();
+          }
+        });
+        if (this.session.video) {
+          this.resizeObs.observe(this.session.video);
+        }
+      } catch (_) {}
+    }
+
+    measureNativeBarClearance() {
+      this.nativeBarClearance = 0;
+      if (!this.nativeBar || !this.nativeBar.isConnected) return;
+      try {
+        const barRect = this.nativeBar.getBoundingClientRect();
+        const hostRect = this.hostEl.getBoundingClientRect();
+        if (
+          hostRect.height > 0 &&
+          barRect.height > 20 &&
+          barRect.height <= 110 &&
+          barRect.top >= hostRect.top &&
+          barRect.bottom <= hostRect.bottom + 8
+        ) {
+          const clearance = Math.round(hostRect.bottom - barRect.top + 10);
+          this.nativeBarClearance = Math.max(48, Math.min(108, clearance));
+        }
+      } catch (_) {}
     }
 
     findNativeControlsBar() {
@@ -548,12 +608,18 @@
         this.nativeBarObs = null;
       }
       if (this.nativeBar) {
+        if (this.resizeObs) {
+          try {
+            this.resizeObs.unobserve(this.nativeBar);
+          } catch (_) {}
+        }
         this.nativeBar.removeEventListener('transitionrun', this.onNativeBarTransition);
         this.nativeBar.removeEventListener('transitionstart', this.onNativeBarTransition);
         this.nativeBar.removeEventListener('transitionend', this.onNativeBarTransition);
         this.nativeBar.removeEventListener('transitioncancel', this.onNativeBarTransition);
         this.nativeBar = null;
       }
+      this.nativeBarClearance = 0;
     }
 
     attachNativeControlsSync() {
@@ -565,7 +631,20 @@
         }
         this.observedHost = host;
         try {
-          this.hostChildObs = new MutationObserver(() => {
+          this.hostChildObs = new MutationObserver((mutations) => {
+            let relevant = false;
+            for (const m of mutations) {
+              if (m.target === this.hostEl) continue;
+              const onlySelf =
+                m.addedNodes.length === 1 &&
+                m.addedNodes[0] === this.hostEl &&
+                m.removedNodes.length === 0;
+              if (!onlySelf) {
+                relevant = true;
+                break;
+              }
+            }
+            if (!relevant) return;
             if (!this.nativeBar || !this.nativeBar.isConnected) {
               this.bindCurrentNativeBar();
             }
@@ -588,6 +667,13 @@
       bar.addEventListener('transitionstart', this.onNativeBarTransition, { passive: true });
       bar.addEventListener('transitionend', this.onNativeBarTransition, { passive: true });
       bar.addEventListener('transitioncancel', this.onNativeBarTransition, { passive: true });
+
+      if (this.resizeObs) {
+        try {
+          this.resizeObs.observe(bar);
+        } catch (_) {}
+      }
+      this.measureNativeBarClearance();
 
       try {
         this.nativeBarObs = new MutationObserver(() => {
@@ -685,6 +771,23 @@
       }, 2400);
     }
 
+    getCachedVideoSize() {
+      if (this.videoSize && this.videoSize.width > 0 && this.videoSize.height > 0) {
+        return this.videoSize;
+      }
+      if (!this.session.video) return null;
+      try {
+        const r = this.session.video.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          this.videoSize = { width: Math.round(r.width), height: Math.round(r.height) };
+          return this.videoSize;
+        }
+        return r;
+      } catch (_) {
+        return null;
+      }
+    }
+
     updateLayoutMetrics(videoRect) {
       if (!videoRect || videoRect.width <= 0 || videoRect.height <= 0) return;
 
@@ -694,24 +797,7 @@
         this.anchorEl.classList.toggle('is-compact', compact);
       }
 
-      let anchorBottom = compact ? 56 : 72;
-      if (this.nativeBar && this.nativeBar.isConnected) {
-        try {
-          const barRect = this.nativeBar.getBoundingClientRect();
-          const hostRect = this.hostEl.getBoundingClientRect();
-          if (
-            hostRect.height > 0 &&
-            barRect.height > 20 &&
-            barRect.height <= 110 &&
-            barRect.top >= hostRect.top &&
-            barRect.bottom <= hostRect.bottom + 8
-          ) {
-            const clearance = Math.round(hostRect.bottom - barRect.top + 10);
-            anchorBottom = Math.max(48, Math.min(108, clearance));
-          }
-        } catch (_) {}
-      }
-
+      const anchorBottom = this.nativeBarClearance || (compact ? 56 : 72);
       const menuMaxH = Math.max(
         120,
         Math.min(320, Math.floor(videoRect.height - anchorBottom - 44))
@@ -722,7 +808,7 @@
 
     updateVisibility() {
       const cfg = engine.getSettings();
-      const rect = this.session.video ? this.session.video.getBoundingClientRect() : null;
+      const rect = this.getCachedVideoSize();
       const tooSmall = rect && (rect.width < 200 || rect.height < 110);
 
       if (!cfg.enabled || !cfg.showPlayerOverlay || tooSmall) {
@@ -1020,6 +1106,10 @@
         this.syncRafId = null;
       }
       this.detachNativeBarListeners();
+      if (this.resizeObs) {
+        this.resizeObs.disconnect();
+        this.resizeObs = null;
+      }
       if (this.hostChildObs) {
         this.hostChildObs.disconnect();
         this.hostChildObs = null;
@@ -1108,15 +1198,10 @@
             return ov && (ov.isHovering || ov.isHoveringAnchor);
           });
           const visible = players.find((s) => {
-            if (!s.video) return false;
-            try {
-              const r = s.video.getBoundingClientRect();
-              return (
-                r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < (root.innerHeight || 720)
-              );
-            } catch (_) {
-              return false;
+            if (typeof engine.isSessionVisible === 'function') {
+              return engine.isSessionVisible(s);
             }
+            return Boolean(s.video);
           });
           const targetSession = playing || inModal || hovered || visible || players[0];
           if (targetSession) targetOverlay = overlays.get(targetSession.id) || null;
