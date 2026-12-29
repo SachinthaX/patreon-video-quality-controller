@@ -325,4 +325,300 @@ test('bridge.js sanitizes untrusted STATE_UPDATE payloads before reporting to se
   assert.strictEqual(reported.activePlayer.tiers[0].evil, undefined);
 });
 
+console.log('4. Testing hls-capture.js (URL filtering & self-unhooking private hls.js capture)...');
+
+test('looksLikeHlsUrl matches playlists while skipping binary media segments and assets', () => {
+  const capEnv = loadScripts([
+    'src/shared/constants.js',
+    'src/page/manifest-parser.js',
+    'src/page/hls-capture.js',
+  ]);
+  const C = capEnv.__PQC_CAPTURE__;
+
+  assert.strictEqual(C.looksLikeHlsUrl('https://stream.mux.com/abc123.m3u8?token=xyz'), true);
+  assert.strictEqual(C.looksLikeHlsUrl('https://stream.mux.com/abc123?redundant_streams=1'), true);
+  assert.strictEqual(C.looksLikeHlsUrl('https://cdn.example.com/video/playlist?id=9'), true);
+
+  assert.strictEqual(C.looksLikeHlsUrl('https://chunk.mux.com/abc/001.m4s?token=xyz'), false);
+  assert.strictEqual(C.looksLikeHlsUrl('https://stream.mux.com/abc/seg1.ts'), false);
+  assert.strictEqual(C.looksLikeHlsUrl('https://stream.mux.com/abc/init.mp4'), false);
+  assert.strictEqual(C.looksLikeHlsUrl('https://stream.mux.com/abc/audio.aac'), false);
+  assert.strictEqual(C.looksLikeHlsUrl('https://stream.mux.com/abc/subtitles.vtt'), false);
+  assert.strictEqual(C.looksLikeHlsUrl('https://stream.mux.com/abc/thumb.jpg'), false);
+  assert.strictEqual(C.looksLikeHlsUrl('https://www.patreon.com/api/posts/123'), false);
+});
+
+test('Function.prototype.bind bootstrap trap captures private Hls, patches prototype, and unhooks', () => {
+  const capEnv = loadScripts([
+    'src/shared/constants.js',
+    'src/page/manifest-parser.js',
+    'src/page/hls-capture.js',
+  ]);
+  const C = capEnv.__PQC_CAPTURE__;
+
+  const captured = [];
+  C.setCallbacks({
+    onHlsCaptured: (hls, media) => captured.push({ hls, media }),
+  });
+
+  // Verify Function.prototype.bind is currently wrapped inside the sandbox
+  const bindBefore = vm.runInContext('Function.prototype.bind.name', capEnv);
+  assert.strictEqual(bindBefore, 'pqcBootstrapBind');
+
+  // Create a privately-scoped Hls class (not exposed on globalThis) and trigger .bind(instance)
+  const result = vm.runInContext(
+    `(() => {
+      class PrivateHls {
+        constructor() {
+          this.autoLevelCapping = -1;
+          this._media = null;
+        }
+        attachMedia(m) { this._media = m; }
+        loadSource() {}
+        on() {}
+        destroy() { this._media = null; }
+      }
+      const video = { tagName: 'VIDEO', isConnected: true };
+      const inst = new PrivateHls();
+      inst.loadSource.bind(inst);
+      inst.attachMedia(video);
+      return {
+        bindAfter: Function.prototype.bind.name,
+        foundBeforeDestroy: __PQC_CAPTURE__.findLiveHlsForVideo(video) === inst,
+        inst,
+        video,
+      };
+    })()`,
+    capEnv
+  );
+
+  assert.notStrictEqual(result.bindAfter, 'pqcBootstrapBind');
+  assert.strictEqual(result.foundBeforeDestroy, true);
+  assert.strictEqual(captured.length, 1);
+  assert.strictEqual(captured[0].media, result.video);
+
+  result.inst.destroy();
+  assert.strictEqual(C.findLiveHlsForVideo(result.video), null);
+});
+
+console.log('5. Testing hls-engine.js (CAP/LOCK/Auto switching & per-tab quality isolation)...');
+
+function createEngineHarness() {
+  const messageListeners = [];
+  const postedToBridge = [];
+  const localStore = new Map();
+
+  const mockVideo = {
+    tagName: 'VIDEO',
+    isConnected: true,
+    paused: false,
+    ended: false,
+    currentTime: 12,
+    readyState: 4,
+    videoWidth: 1920,
+    videoHeight: 1080,
+    parentElement: null,
+    addEventListener: () => {},
+    getBoundingClientRect: () => ({
+      width: 960,
+      height: 540,
+      top: 0,
+      left: 0,
+      bottom: 540,
+      right: 960,
+    }),
+  };
+
+  class MockHls {
+    constructor() {
+      this.levels = [
+        { width: 480, height: 270, bitrate: 400000, frameRate: 30 },
+        { width: 854, height: 480, bitrate: 1200000, frameRate: 30 },
+        { width: 1280, height: 720, bitrate: 3500000, frameRate: 60 },
+        { width: 1920, height: 1080, bitrate: 6500000, frameRate: 60 },
+      ];
+      this.currentLevel = 3;
+      this.nextLevel = -1;
+      this.loadLevel = 3;
+      this.nextAutoLevel = 2;
+      this.autoLevelCapping = -1;
+      this.startLevel = -1;
+      this._media = null;
+      this._handlers = new Map();
+    }
+    get autoLevelEnabled() {
+      return this.nextLevel === -1;
+    }
+    attachMedia(m) {
+      this._media = m;
+    }
+    loadSource() {}
+    on(evt, fn) {
+      if (!this._handlers.has(evt)) this._handlers.set(evt, []);
+      this._handlers.get(evt).push(fn);
+    }
+    off(evt, fn) {
+      if (!this._handlers.has(evt)) return;
+      this._handlers.set(
+        evt,
+        this._handlers.get(evt).filter((h) => h !== fn)
+      );
+    }
+    emit(evt, data) {
+      for (const fn of this._handlers.get(evt) || []) {
+        fn(evt, data);
+      }
+    }
+    destroy() {
+      this._media = null;
+    }
+  }
+
+  const sandbox = {
+    location: { origin: 'https://www.patreon.com' },
+    innerWidth: 1280,
+    innerHeight: 720,
+    localStorage: {
+      getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
+      setItem: (k, v) => localStore.set(k, String(v)),
+    },
+    postMessage: (data, origin) => postedToBridge.push({ data, origin }),
+    addEventListener: (evt, fn) => {
+      if (evt === 'message') messageListeners.push(fn);
+    },
+    document: {
+      hidden: false,
+      documentElement: {},
+      pictureInPictureElement: null,
+      querySelectorAll: (sel) => (sel.includes('video') ? [mockVideo] : []),
+      addEventListener: () => {},
+    },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    queueMicrotask: (fn) => fn(),
+    Hls: MockHls,
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+
+  for (const rel of [
+    'src/shared/constants.js',
+    'src/page/manifest-parser.js',
+    'src/page/hls-capture.js',
+    'src/page/hls-engine.js',
+  ]) {
+    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    vm.runInContext(code, sandbox, { filename: rel });
+  }
+
+  const vmGlobal = vm.runInContext('globalThis', sandbox);
+  const hls = new sandbox.Hls();
+  hls.attachMedia(mockVideo);
+
+  const sendFromBridge = (type, payload) => {
+    for (const fn of messageListeners) {
+      fn({
+        source: vmGlobal,
+        origin: 'https://www.patreon.com',
+        data: { channel: S.MESSAGE_CHANNEL, source: 'isolated', type, payload },
+      });
+    }
+  };
+
+  return {
+    sandbox,
+    engine: sandbox.__PQC_ENGINE__,
+    hls,
+    mockVideo,
+    postedToBridge,
+    sendFromBridge,
+  };
+}
+
+test('hls-engine Smooth + CAP switches on next segment and restores ABR cap after switch', () => {
+  const { engine, hls, mockVideo } = createEngineHarness();
+  const session = engine.getPlayers()[0];
+  assert.ok(session);
+
+  engine.setPlayerQuality(session, 'cap', 480);
+  assert.strictEqual(hls.autoLevelCapping, 1);
+  assert.strictEqual(hls.nextLevel, 1);
+
+  // Simulate HLS switching to 480p -> ABR must re-enable (nextLevel = -1) under the cap
+  hls.currentLevel = 1;
+  mockVideo.videoWidth = 854;
+  mockVideo.videoHeight = 480;
+  hls.emit('hlsLevelSwitched', { level: 1 });
+  assert.strictEqual(hls.nextLevel, -1);
+  assert.strictEqual(hls.autoLevelCapping, 1);
+});
+
+test('hls-engine Instant + LOCK pins currentLevel and Instant + Auto flushes via nextAutoLevel', () => {
+  const { engine, hls, sendFromBridge } = createEngineHarness();
+  const session = engine.getPlayers()[0];
+
+  // Hydrate initial sync with strict lock + instant switching
+  sendFromBridge(S.MSG.SETTINGS_UPDATE, {
+    mode: 'lock',
+    preferredHeight: 480,
+    allowLowerQuality: false,
+    switchStyle: 'instant',
+    enabled: true,
+  });
+
+  engine.setPlayerQuality(session, 'lock', 720);
+  assert.strictEqual(hls.autoLevelCapping, -1);
+  assert.strictEqual(hls.currentLevel, 2);
+
+  // Switch back to Auto in Instant mode
+  hls.currentLevel = 1;
+  hls.nextAutoLevel = 3;
+  engine.setPlayerQuality(session, 'auto', 0);
+  assert.strictEqual(hls.autoLevelCapping, -1);
+  assert.strictEqual(hls.currentLevel, 3);
+  assert.strictEqual(hls.nextLevel, -1);
+});
+
+test('hls-engine preserves per-tab quality isolation while syncing global behavior flags', () => {
+  const { engine, sendFromBridge } = createEngineHarness();
+  const session = engine.getPlayers()[0];
+
+  // Initial sync hydration
+  sendFromBridge(S.MSG.SETTINGS_UPDATE, {
+    mode: 'cap',
+    preferredHeight: 480,
+    allowLowerQuality: true,
+    switchStyle: 'smooth',
+    enabled: true,
+  });
+
+  engine.setPlayerQuality(session, 'cap', 480);
+  assert.strictEqual(engine.getSettings().preferredHeight, 480);
+  assert.strictEqual(engine.getSettings().mode, 'cap');
+
+  // Another tab changes preferredHeight to 1080 -> must NOT yank this tab's 480p
+  sendFromBridge(S.MSG.SETTINGS_UPDATE, {
+    mode: 'cap',
+    preferredHeight: 1080,
+    allowLowerQuality: true,
+    switchStyle: 'smooth',
+    enabled: true,
+  });
+  assert.strictEqual(engine.getSettings().preferredHeight, 480);
+
+  // Global Options toggle flips allowLowerQuality -> must flip this tab's cap -> lock at 480p
+  sendFromBridge(S.MSG.SETTINGS_UPDATE, {
+    mode: 'lock',
+    preferredHeight: 1080,
+    allowLowerQuality: false,
+    switchStyle: 'smooth',
+    enabled: true,
+  });
+  assert.strictEqual(engine.getSettings().preferredHeight, 480);
+  assert.strictEqual(engine.getSettings().mode, 'lock');
+});
+
 console.log('\nALL ' + passed + ' UNIT TESTS PASSED!');

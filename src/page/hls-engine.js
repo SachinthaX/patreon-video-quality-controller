@@ -1,19 +1,18 @@
 /**
  * MAIN-world Streaming Engine & Smooth Quality Controller.
  *
- * 1. Intercepts fetch() and XMLHttpRequest at document_start to read Mux/Patreon .m3u8 manifests
- *    and reorder Segment #0 startup quality.
- * 2. Captures Patreon's privately-bundled hls.js instance via a self-unhooking bootstrap trap
- *    (restoring native Function.prototype.bind immediately after patching Hls.prototype.attachMedia),
- *    with W3C videoRenditions as fallback for Mux Elements.
- * 3. Switches quality seamlessly mid-playback without reloads.
+ * Coordinates per-video PlayerSession policies (Auto / Adaptive Cap / Strict Lock,
+ * Smooth / Instant mid-playback switching), targeted video discovery, per-tab
+ * YouTube-style quality isolation, and bridge state reporting.
+ * Relies on hls-capture.js for network .m3u8 interception and private hls.js capture.
  */
 (function (root) {
   'use strict';
 
   const shared = root.__PQC_SHARED__;
   const manifestApi = root.__PQC_MANIFEST__;
-  if (!shared || !manifestApi || root.__PQC_ENGINE__) return;
+  const captureApi = root.__PQC_CAPTURE__;
+  if (!shared || !manifestApi || !captureApi || root.__PQC_ENGINE__) return;
 
   const {
     LOCAL_CACHE_KEY,
@@ -45,7 +44,7 @@
   let tabQuality = null;
   let userSetTabQuality = false;
   let hasHydratedInitialSync = false;
-  let latestManifest = null;
+  let latestManifest = captureApi.getLatestManifest();
 
   function getTabEffectiveSettings() {
     if (!tabQuality) return settings;
@@ -107,190 +106,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 2. Network-layer HLS .m3u8 sniffer & startup variant reorderer
+  // 2. Host Discovery & Capture Layer Binding
   // ---------------------------------------------------------------------------
-  const BINARY_MEDIA_EXT_RE =
-    /\.(ts|m4s|mp4|m4a|aac|cmfv|cmfa|vtt|jpg|jpeg|png|webp|gif|svg)(?:$|[?#])/i;
-
-  function looksLikeHlsUrl(url) {
-    if (!url || typeof url !== 'string') return false;
-    const lower = url.toLowerCase();
-    if (BINARY_MEDIA_EXT_RE.test(lower)) return false;
-    return (
-      lower.includes('.m3u8') || lower.includes('stream.mux.com/') || lower.includes('/playlist')
-    );
-  }
-
-  function registerParsedManifest(parsed, url) {
-    if (!parsed || !parsed.tiers || parsed.tiers.length === 0) return;
-    latestManifest = {
-      url: url || '',
-      tiers: parsed.tiers,
-      capturedAt: Date.now(),
-    };
-    for (const session of playerMap.values()) {
-      session.attachManifestHint(latestManifest);
-    }
-    emitChange('manifest-captured', null);
-  }
-
-  function processManifestText(text, url) {
-    if (!manifestApi.isMasterPlaylist(text)) {
-      return { text, modified: false };
-    }
-    const result = manifestApi.transformMasterPlaylist(text, getTabEffectiveSettings(), url);
-    if (result.parsed) {
-      registerParsedManifest(result.parsed, url);
-    }
-    return result;
-  }
-
-  if (typeof root.fetch === 'function') {
-    const origFetch = root.fetch;
-    root.fetch = async function pqcFetch(input) {
-      const url =
-        typeof input === 'string'
-          ? input
-          : input && typeof input.url === 'string'
-            ? input.url
-            : input && typeof input.href === 'string'
-              ? input.href
-              : '';
-      const response = await origFetch.apply(this, arguments);
-
-      try {
-        const contentType = (
-          (response.headers && response.headers.get('content-type')) ||
-          ''
-        ).toLowerCase();
-        const isBinaryMedia =
-          contentType.startsWith('video/') ||
-          contentType.startsWith('audio/') ||
-          contentType.startsWith('image/') ||
-          contentType.includes('application/octet-stream');
-        const maybeM3u8 =
-          !isBinaryMedia &&
-          (looksLikeHlsUrl(url) ||
-            contentType.includes('mpegurl') ||
-            contentType.includes('x-mpegurl'));
-
-        if (maybeM3u8 && response.ok && response.status === 200) {
-          const bodyText = await response.clone().text();
-          if (manifestApi.isMasterPlaylist(bodyText)) {
-            const transformed = processManifestText(bodyText, url);
-            if (transformed.modified) {
-              const headers = new Headers(response.headers);
-              headers.delete('content-length');
-              const modifiedResp = new Response(transformed.text, {
-                status: response.status,
-                statusText: response.statusText,
-                headers,
-              });
-              try {
-                Object.defineProperty(modifiedResp, 'url', { value: response.url });
-              } catch (_) {}
-              return modifiedResp;
-            }
-          }
-        }
-      } catch (_) {}
-
-      return response;
-    };
-  }
-
-  if (typeof root.XMLHttpRequest === 'function') {
-    const XHRProto = root.XMLHttpRequest.prototype;
-    const origOpen = XHRProto.open;
-    const respTextDesc = Object.getOwnPropertyDescriptor(XHRProto, 'responseText');
-    const respDesc = Object.getOwnPropertyDescriptor(XHRProto, 'response');
-
-    XHRProto.open = function pqcOpen(method, url) {
-      this.__pqcUrl = typeof url === 'string' ? url : String(url || '');
-      this.__pqcProcessed = false;
-      this.__pqcTransformedText = null;
-      this.__pqcTransformedBuf = null;
-
-      if (looksLikeHlsUrl(this.__pqcUrl) && respTextDesc && respDesc) {
-        const computeTransformed = (xhr) => {
-          if (xhr.__pqcProcessed || xhr.readyState < 4) return;
-          xhr.__pqcProcessed = true;
-
-          try {
-            const rt = xhr.responseType;
-            let rawText = '';
-            if (rt === '' || rt === 'text') {
-              rawText = respTextDesc.get.call(xhr);
-            } else if (rt === 'arraybuffer') {
-              const buf = respDesc.get.call(xhr);
-              if (buf && buf.byteLength && buf.byteLength < 256 * 1024) {
-                rawText = new TextDecoder('utf-8').decode(buf);
-              }
-            }
-
-            if (rawText && manifestApi.isMasterPlaylist(rawText)) {
-              const res = processManifestText(rawText, xhr.responseURL || xhr.__pqcUrl);
-              if (res.modified) {
-                xhr.__pqcTransformedText = res.text;
-                if (rt === 'arraybuffer') {
-                  xhr.__pqcTransformedBuf = new TextEncoder().encode(res.text).buffer;
-                }
-              }
-            }
-          } catch (_) {}
-        };
-
-        try {
-          Object.defineProperty(this, 'responseText', {
-            configurable: true,
-            get() {
-              computeTransformed(this);
-              if (this.__pqcTransformedText !== null) return this.__pqcTransformedText;
-              return respTextDesc.get.call(this);
-            },
-          });
-
-          Object.defineProperty(this, 'response', {
-            configurable: true,
-            get() {
-              computeTransformed(this);
-              if (this.responseType === 'arraybuffer' && this.__pqcTransformedBuf !== null) {
-                return this.__pqcTransformedBuf;
-              }
-              if (
-                (this.responseType === '' || this.responseType === 'text') &&
-                this.__pqcTransformedText !== null
-              ) {
-                return this.__pqcTransformedText;
-              }
-              return respDesc.get.call(this);
-            },
-          });
-        } catch (_) {}
-      }
-
-      return origOpen.apply(this, arguments);
-    };
-  }
-
-  // ---------------------------------------------------------------------------
-  // 3. Engine Discovery & Self-Unhooking Private hls.js Capture
-  // ---------------------------------------------------------------------------
-  function looksLikeHlsInstance(obj) {
-    if (!obj || typeof obj !== 'object') return false;
-    try {
-      return (
-        typeof obj.attachMedia === 'function' &&
-        typeof obj.loadSource === 'function' &&
-        typeof obj.on === 'function' &&
-        typeof obj.destroy === 'function' &&
-        'autoLevelCapping' in obj
-      );
-    } catch (_) {
-      return false;
-    }
-  }
-
   function collectHostChain(videoEl) {
     const chain = [videoEl];
     let node = videoEl;
@@ -333,7 +150,7 @@
       try {
         const candidate =
           el._hls || el.hls || (el.media && (el.media._hls || el.media.hls || el.media.engine));
-        if (candidate && looksLikeHlsInstance(candidate)) {
+        if (candidate && captureApi.looksLikeHlsInstance(candidate)) {
           return { type: 'hls.js', hls: candidate, host: el };
         }
         if (el.videoRenditions && typeof el.videoRenditions.selectedIndex === 'number') {
@@ -344,111 +161,31 @@
     return null;
   }
 
-  const capturedHlsInstances = new WeakMap();
-  const boundHlsInstances = new WeakSet();
-  const discoveredHlsPool = new Set();
-  const patchedHlsProtos = new WeakSet();
-
-  function registerCapturedHls(hls, media) {
-    if (!hls) return;
-    discoveredHlsPool.add(hls);
-    const targetMedia = media || hls._media || hls.media || null;
-    if (targetMedia && targetMedia.tagName === 'VIDEO') {
-      capturedHlsInstances.set(targetMedia, hls);
-      boundHlsInstances.add(hls);
-      let session = playerMap.get(targetMedia);
-      if (!session) {
-        session = new PlayerSession(targetMedia);
-        playerMap.set(targetMedia, session);
-        if (!activePlayerId) activePlayerId = session.id;
-        emitChange('player-added', session);
-      }
-      session.bindHlsDirect(hls);
+  function handleCapturedManifest(manifestEntry) {
+    latestManifest = manifestEntry;
+    for (const session of playerMap.values()) {
+      session.attachManifestHint(latestManifest);
     }
+    emitChange('manifest-captured', null);
   }
 
-  function patchHlsPrototype(proto) {
-    if (!proto || patchedHlsProtos.has(proto) || typeof proto.attachMedia !== 'function')
-      return false;
-    patchedHlsProtos.add(proto);
-
-    const origAttach = proto.attachMedia;
-    proto.attachMedia = function pqcAttachMedia(mediaArg) {
-      const mediaEl = mediaArg && 'media' in mediaArg ? mediaArg.media : mediaArg;
-      const result = origAttach.apply(this, arguments);
-      try {
-        registerCapturedHls(this, mediaEl);
-      } catch (_) {}
-      return result;
-    };
-
-    // Clean up pool/weakset when Patreon destroys an old Hls instance (e.g. React remount / modal swap)
-    if (typeof proto.destroy === 'function') {
-      const origDestroy = proto.destroy;
-      proto.destroy = function pqcDestroyHook() {
-        try {
-          discoveredHlsPool.delete(this);
-          boundHlsInstances.delete(this);
-        } catch (_) {}
-        return origDestroy.apply(this, arguments);
-      };
+  function handleCapturedHls(hls, targetMedia) {
+    if (!hls || !targetMedia || targetMedia.tagName !== 'VIDEO') return;
+    let session = playerMap.get(targetMedia);
+    if (!session) {
+      session = new PlayerSession(targetMedia);
+      playerMap.set(targetMedia, session);
+      if (!activePlayerId) activePlayerId = session.id;
+      emitChange('player-added', session);
     }
-
-    // Also catch any pre-existing Hls instances (e.g. first card on /feed) whose attachMedia
-    // ran before Function.prototype.bind fired and patched Hls.prototype.
-    for (const methodName of ['loadSource', 'startLoad', 'trigger', 'emit']) {
-      if (typeof proto[methodName] === 'function') {
-        const origMethod = proto[methodName];
-        proto[methodName] = function pqcCaptureHook() {
-          if (!boundHlsInstances.has(this)) {
-            try {
-              const m = this._media || this.media;
-              if (m && m.tagName === 'VIDEO') {
-                registerCapturedHls(this, m);
-              }
-            } catch (_) {}
-          }
-          return origMethod.apply(this, arguments);
-        };
-      }
-    }
-
-    return true;
+    session.bindHlsDirect(hls);
   }
 
-  if (typeof root.Hls === 'function' && root.Hls.prototype) {
-    patchHlsPrototype(root.Hls.prototype);
-  }
-
-  // Self-unhooking Function.prototype.bind bootstrap trap for privately-bundled hls.js
-  if (typeof Function.prototype.bind === 'function') {
-    const origBind = Function.prototype.bind;
-    Function.prototype.bind = function pqcBootstrapBind(thisArg) {
-      if (thisArg && typeof thisArg === 'object') {
-        let candidate = null;
-        try {
-          if (thisArg.hls && typeof thisArg.hls === 'object') {
-            candidate = thisArg.hls;
-          } else if (typeof thisArg.attachMedia === 'function') {
-            candidate = thisArg;
-          }
-        } catch (_) {}
-
-        if (candidate && looksLikeHlsInstance(candidate)) {
-          try {
-            const proto = Object.getPrototypeOf(candidate);
-            if (patchHlsPrototype(proto) || (proto && patchedHlsProtos.has(proto))) {
-              if (Function.prototype.bind === pqcBootstrapBind) {
-                Function.prototype.bind = origBind;
-              }
-            }
-            registerCapturedHls(candidate, candidate._media || candidate.media);
-          } catch (_) {}
-        }
-      }
-      return origBind.apply(this, arguments);
-    };
-  }
+  captureApi.setCallbacks({
+    getSettings: getTabEffectiveSettings,
+    onManifestCaptured: handleCapturedManifest,
+    onHlsCaptured: handleCapturedHls,
+  });
 
   // Detect embedded third-party video iframes (YouTube / Vimeo) so popup shows a clear explanation
   function detectEmbeddedProvider() {
@@ -647,19 +384,7 @@
         this.engineType = 'detecting';
       }
 
-      let directHls = capturedHlsInstances.get(this.video);
-      if (directHls && directHls._media !== this.video && directHls.media !== this.video) {
-        directHls = null;
-      }
-      if (!directHls && discoveredHlsPool.size > 0) {
-        for (const h of discoveredHlsPool) {
-          if (h && (h._media === this.video || h.media === this.video)) {
-            directHls = h;
-            capturedHlsInstances.set(this.video, h);
-            break;
-          }
-        }
-      }
+      const directHls = captureApi.findLiveHlsForVideo(this.video);
       if (directHls && (!this.hlsBound || !this.engine || this.engine.hls !== directHls)) {
         this.bindHlsDirect(directHls);
         clearInterval(this.discoveryTimer);
@@ -1185,7 +910,7 @@
         } catch (_) {}
       }
       if (this.hlsHandlers && this.hlsHandlers.hls) {
-        discoveredHlsPool.delete(this.hlsHandlers.hls);
+        captureApi.removeFromPool(this.hlsHandlers.hls);
       }
       this.detachHlsListeners();
       unobserveVideoVisibility(this.video);
@@ -1301,14 +1026,7 @@
       if (!videoEl.isConnected) session.destroy();
     }
 
-    if (discoveredHlsPool.size > 0) {
-      for (const h of discoveredHlsPool) {
-        const m = h && (h._media || h.media);
-        if (m && !m.isConnected) {
-          discoveredHlsPool.delete(h);
-        }
-      }
-    }
+    captureApi.pruneDisconnectedPool();
 
     for (const videoEl of found) {
       if (playerMap.has(videoEl)) continue;

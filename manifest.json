@@ -39,6 +39,7 @@
       "js": [
         "src/shared/constants.js",
         "src/page/manifest-parser.js",
+        "src/page/hls-capture.js",
         "src/page/hls-engine.js",
         "src/page/player-ui.js"
       ],

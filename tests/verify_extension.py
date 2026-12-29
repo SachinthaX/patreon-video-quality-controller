@@ -330,6 +330,7 @@ def verify_extension():
         "src/background/service-worker.js",
         "src/page/bridge.js",
         "src/page/manifest-parser.js",
+        "src/page/hls-capture.js",
         "src/page/hls-engine.js",
         "src/page/player-ui.js",
         "src/popup/popup.js",

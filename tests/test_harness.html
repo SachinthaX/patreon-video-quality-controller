@@ -107,6 +107,7 @@
     <!-- Load extension MAIN-world scripts in exact manifest order -->
     <script src="../src/shared/constants.js"></script>
     <script src="../src/page/manifest-parser.js"></script>
+    <script src="../src/page/hls-capture.js"></script>
     <script src="../src/page/hls-engine.js"></script>
     <script src="../src/page/player-ui.js"></script>
 
@@ -186,20 +187,20 @@ https://chunk.mux.com/1080p.m3u8?token=abc`;
           set nextLevel(v) {
             this._nextLevel = v;
             this._loadLevel = v;
-            log(`MockHls: SEAMLESS nextLevel = ${v} (next fragment boundary)`);
+            log(`MockHls: Smooth nextLevel = ${v} (next fragment boundary)`);
             const target =
               v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
-            setTimeout(() => this.switchTo(target, 'seamless next fragment'), 300);
+            setTimeout(() => this.switchTo(target, 'smooth next fragment'), 300);
           }
           get loadLevel() {
             return this._loadLevel;
           }
           set loadLevel(v) {
             this._loadLevel = v;
-            log(`MockHls: ZERO-WASTE loadLevel = ${v} (after buffer finishes)`);
+            log(`MockHls: loadLevel = ${v}`);
             const target =
               v === -1 ? (this._autoLevelCapping >= 0 ? this._autoLevelCapping : 4) : v;
-            setTimeout(() => this.switchTo(target, 'zero-waste transition'), 450);
+            setTimeout(() => this.switchTo(target, 'loadLevel transition'), 450);
           }
           attachMedia() {}
           loadSource() {}
